@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+# Surgical v1: use is_device_capability_family(120) in QSA _is_sm120() for GB10 sm_121.
+
+--- a/vllm/models/qwen4_exp/nvidia/ops/qsa.py
++++ b/vllm/models/qwen4_exp/nvidia/ops/qsa.py
+@@ -24,8 +24,8 @@
+ 
+ @lru_cache(maxsize=1)
+ def _is_sm120() -> bool:
+-    """True on sm_120 (RTX PRO 6000 Blackwell): selects the sm_120 tuning table."""
+-    return current_platform.get_device_capability() == (12, 0)
++    """True on sm_120/sm_121 (Blackwell workstation / GB10): selects sm_120 table."""
++    return current_platform.is_device_capability_family(120)
+ 
+ 
+ @triton.jit

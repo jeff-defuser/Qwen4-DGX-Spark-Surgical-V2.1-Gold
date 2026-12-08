@@ -1,0 +1,132 @@
+NOTICE
+======
+
+Qwen4 DGX Spark Surgical V2.1 Gold
+Copyright 2026 Contributors to Qwen4-DGX-Spark-Surgical-V2.1-Gold
+
+This repository packages a Quality-First vLLM serving stack, native sm_121a
+CUDA/C11 kernels, formal Z3 invariant proofs, optional BF16 attention splice
+utilities, and benchmark/quality-audit tooling for serving
+Qwen/Qwen4-35B-A3B-FP8 on 1x NVIDIA DGX Spark (GB10, sm_121a, 128 GB Unified Memory).
+
+Upstream Components and Attributions
+------------------------------------
+
+1. Qwen/Qwen4-35B-A3B-FP8 (Target Model Weights)
+   - Repository: https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8
+   - Pinned Revision: 4d35041fcd017a5608bd83bb65388757919d029c
+   - License: Apache-2.0 (Copyright 2026 Alibaba Cloud)
+
+2. vLLM (Serving Engine and Base Docker Image)
+   - Repository: https://github.com/vllm-project/vllm
+   - Base Image: vllm/vllm-openai:qwen4 (arm64 / CUDA 13.x)
+   - Digest: sha256:d835af2c76ac370346ada7d8e8e61152fbf0a401b03f7732be3039fb49951d67
+   - Version: 0.1.dev26393+gf247de72b
+   - License: Apache-2.0 (Copyright contributors to the vLLM project)
+
+3. Upstream vLLM Pull Requests Used or Adapted (all Apache-2.0):
+   - PR #71659 ([Model] Add Qwen4 MoE) by gau-nernst
+     URL: https://github.com/vllm-project/vllm/pull/71659
+     Head SHA: 90d317c06a31765c1ab8326ac1afe60533be01a4 (merged at 937ab3837e9b)
+     Note: Includes third-party flash-linear-attention ops (MIT License).
+     Status: Included in base image.
+   - PR #66787 ([Model] Capture Qwen4Exp auxiliary states for PP speculative decoding)
+     by mercant1982, integrating work by Harry-2546 and Lucky-Lodhi2004 (PR #56295)
+     URL: https://github.com/vllm-project/vllm/pull/66787
+     Pinned SHA: 1f302c195e1e
+     Adapted in: patches/0001-pr66787-qwen4-dflash2-aux-capture.patch
+   - PR #71874 ([Spec Decode] DFlash: no KV slot for a query position past the context limit)
+     by askliar
+     URL: https://github.com/vllm-project/vllm/pull/71874
+     Pinned SHA: c76f021ca565bd8e51312c78b5eb091d19d899fe
+     Applied in: patches/0002-pr71874-dflash-context-limit-slot.patch
+   - PR #71743 ([Spec Decode] Quantized draft lm_head for DFlash2)
+     by yeh-sudo
+     URL: https://github.com/vllm-project/vllm/pull/71743
+     Pinned SHA: 663f7aae72508004cd75228145adb0a7f700fbb6
+     Applied in: patches/0003-pr71743-dflash2-draft-lm-head-quant.patch
+   - PR #54912 ([Bugfix] Widen the QSA raw-key ring instead of asserting divisibility)
+     by jschmied
+     URL: https://github.com/vllm-project/vllm/pull/54912
+     Pinned SHA: 83eb5568c0d8048ac33ff97ace373fdcecaeac65
+     Applied in: patches/0004-pr54912-qsa-ring-widening.patch
+   - PR #71367 ([Perf][MoE] Prefer Triton for block-FP8 experts on SM120 family)
+     by positive666
+     URL: https://github.com/vllm-project/vllm/pull/71367
+     Pinned SHA: d0da5f848a81ef89343da08228084bdb5e0520b6
+     Applied in: patches/0005-pr71367-sm120-fp8-moe-triton.patch
+   - PR #66791 (Qwen4Exp SM121 skinny GEMM plans) by positive666
+     URL: https://github.com/vllm-project/vllm/pull/66791
+     Head SHA: c9ad4977adbc (merged at e1dceabda959)
+     License: Apache-2.0
+     Adapted in: patches/0006-sm121-2048-skinny-gemm-and-hc-up-gate-mix.patch
+   - PR #71906 (Qwen4Exp HC up_gate_mix Triton fusion) by LDD19
+     URL: https://github.com/vllm-project/vllm/pull/71906
+     Head SHA: 291214116c05
+     License: Apache-2.0
+     Adapted in: patches/0006-sm121-2048-skinny-gemm-and-hc-up-gate-mix.patch
+   - PR #71760 ([Recipe] Qwen4-35B-A3B: add DGX Spark (GB10)) by kihan-lee
+     URL: https://github.com/vllm-project/vllm/pull/71760
+     Head SHA: e407200c8abc (merged at 2d97547718d5)
+     License: Apache-2.0
+     Inspiration for GB10 FP8 KV cache and ready timeout defaults.
+
+4. sfxnz DGX Spark Recipe Infrastructure and Kernels (Apache-2.0 / MIT):
+   - sfxnz/Qwen4-35B-A3B-FP8-vLLM-DGX-Spark (Apache-2.0 / MIT, Copyright 2026 sfxnz)
+     URL: https://github.com/sfxnz/Qwen4-35B-A3B-FP8-vLLM-DGX-Spark
+     Reference Commit: 2243eea506
+     Core serving recipe patterns, runtime hooks, and native sm_121a kernels
+     borrowed or adapted in:
+       * hooks/qwen4_site_hooks.py
+       * hooks/qwen4_odirect_loader.py
+       * kernels/ple_aio_native.c & kernels/ple_aio_offload.py (512B O_DIRECT Linux AIO + async Layer-0 overlap)
+       * kernels/moe_fp8_prefill_sm121.cu/.py (deterministic FP32 Blackwell sm_121 FP8 TC prefill MoE)
+       * kernels/hybrid_fp8_dense.cu/.py (regime-split MXFP8/FP8 dense + lm_head; disabled by default in V2.1 Gold)
+       * kernels/cutedsl_disk_cache.py (AOT ELF .o disk cache for CuTeDSL TVM-FFI warmup kernels)
+   - sfxnz/DeepSeek-V4.1-Flash-1017-EXL3-2.7bpw-vLLM-2x-DGX-Spark (MIT License)
+     Pinned Commit: 98341aa4
+     Foundational O_DIRECT loader, M-bucketing / F8_128x4 scale swizzle, and Linux AIO patterns.
+   - FlashInfer (Apache-2.0, flashinfer-ai/flashinfer): mm_mxfp8 / mxfp8_quantize.
+
+5. Speculative Drafters (all Apache-2.0):
+   - RadixArk/Qwen4-35B-A3B-Dflash2 (Apache-2.0)
+     URL: https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2
+     Verified Revision: 162f0a55c9d0649a91eaf7d4514df15f6c5c95c8 (Apache-2.0 LICENSE added 2026-12-07)
+   - Piggy12/Qwen4-35B-A3B-dmtp (Apache-2.0)
+     URL: https://huggingface.co/Piggy12/Qwen4-35B-A3B-dmtp
+     Pinned Revision: dfa64aaed366e4e7082ab7959e0b1bd47c29d3fe
+     Reference runtime: https://github.com/Sylvan820/sglang-dmtp (Apache-2.0)
+
+6. Optional BF16 Attention Splice (`splice/`, Apache-2.0):
+   - yanauto/Qwen4-35B-A3B-Heretic (Apache-2.0)
+     URL: https://huggingface.co/yanauto/Qwen4-35B-A3B-Heretic
+     Artifacts used in splice/:
+       * splice/edit_basis.safetensors (Rank-3 bilingual EN+ZH refusal subspace)
+       * splice/apply_edit_basis.py (upstream BF16 reconstruction reference)
+     Extended in splice/build_uncensored_shards.py for lossless FP8-preserving overlay
+     construction (only modifying the 26 unquantized BF16 attention output projections
+     in shards 00031..00033 while hardlinking untouched shards).
+
+7. Inspirations and Prior Art:
+   - vLLM Issue #56088 by seanphan (PixelML/deepspec-qwen38-flash-next) for
+     documenting Qwen4Exp DFlash blockers on DGX Spark.
+   - sgl-project/sglang (Apache-2.0) and Sylvan820/sglang-dmtp (Apache-2.0)
+     for documenting Qwen4 hyper-connection post-mix auxiliary feature taps.
+
+Zero AGPL-3.0 code is included in this repository.
+
+8. Surgical V2.1 Gold Additions (Apache-2.0):
+   - Multi-checkpoint Packed Mamba prefix caching (PACKED_BLOCK_SIZE=1024,
+     MIN_MAMBA_STATES=4) in patches/0009-surgical-packed-mamba-prefix-cache.patch.
+   - qsa.py SM120 family fix (_is_sm120() using is_device_capability_family(120)
+     for GB10 sm_121) in patches/0008-surgical-qsa-sm120-family.patch.
+   - scheduler.py async lookahead _needs_no_more_steps fix in
+     patches/0010-surgical-scheduler-async-lookahead.patch.
+   - Native sm_121a kernels: kernels/moe_w8a16_sm121.cu/.py (O1 W8A16 decode MoE)
+     and kernels/dflash2_sm121.cu/.py (O6 fused DFlash2 context KV append).
+   - Quality-First Golden Calibration (knob_c): disabling lossy T2-1 dense/lm_head
+     quantization (QWEN4_T21_HYBRID_DENSE="") verified via R1 Top-5 KL microscope
+     and R2 4-suite quality audit (0 factual/formatting regressions, 0 MiB swap).
+   - Z3 formal invariant proofs (tests/proofs/test_i1..i7), historical bug
+     regression tests (B1..B13), GPU invariant fuzzing (I8..I14), and
+     spark-llm-bench evaluation harness (bench/).
