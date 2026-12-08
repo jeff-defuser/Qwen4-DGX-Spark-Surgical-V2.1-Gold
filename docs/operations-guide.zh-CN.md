@@ -122,6 +122,69 @@ free -h && nvidia-smi --query-gpu=name,clocks.gr,temperature.gpu,power.draw --fo
   - **合法值：** `none`（或 `off`）、`low`、`high` *（推荐默认）*、`xhigh`
   - **非法值（`HTTP 400`）：** `minimal`、`medium`、`max` — 切勿在客户端（Pi、Hermes、OpenCode、Kimi Code 等）中将默认思考强度配置为 `medium`！
 
+### `/v1/responses` 兼容性说明（`VLLM_USE_RUST_FRONTEND=1`）
+
+使用 Rust 前端（`vllm-rs`）对外提供 `/v1/responses` 时，部分编程 Agent（如 Pi / `pi-ai`）发送的以下两类字段会触发 `HTTP 400`，建议在外层反向代理中做确定性改写：
+
+1. **非空 `include`（如 `["reasoning.encrypted_content"]`）**：`vllm-rs` 直接以明文返回 reasoning item，携带非空 `include` 会报错 `400`；直接移除顶层 `include` 字段即可。
+2. **`function_call_output.output` 中的 `input_image`**：`vllm-rs` 仅支持工具输出中包含文本分片（报错 `function_call_output only supports text content parts; got part type 'input_image'`）。保留其中的文本分片（若仅含图片则填入占位文本），并将 `input_image` 按 `call_id` 标注后提升到紧随连续 `function_call_output` 批次之后的 `user` 消息中即可保持多模态识别与前缀缓存命中。
+
+反向代理侧的 Python 规范化参考实现（作用于 `POST /v1/responses`）：
+
+```python
+import json
+from typing import Any
+
+def normalize_responses_body(body: bytes | None) -> bytes | None:
+    if not body:
+        return body
+    try:
+        doc = json.loads(body)
+    except ValueError:
+        return body
+    if not isinstance(doc, dict):
+        return body
+
+    changed = doc.pop("include", None) is not None
+    items = doc.get("input")
+    if isinstance(items, list):
+        new_items: list[Any] = []
+        pending_images: list[dict[str, Any]] = []
+        input_changed = False
+
+        def flush_images() -> None:
+            if pending_images:
+                new_items.append({"role": "user", "content": list(pending_images)})
+                pending_images.clear()
+
+        for item in items:
+            if isinstance(item, dict) and item.get("type") == "function_call_output":
+                output = item.get("output")
+                if isinstance(output, list):
+                    kept = [p for p in output if not (isinstance(p, dict) and p.get("type") == "input_image")]
+                    images = [p for p in output if isinstance(p, dict) and p.get("type") == "input_image"]
+                    if images:
+                        input_changed = True
+                        rewritten = dict(item)
+                        rewritten["output"] = kept if kept else "[image attached in following user message]"
+                        new_items.append(rewritten)
+                        call_id = item.get("call_id")
+                        label = f"Attached image(s) from tool output ({call_id}):" if call_id else "Attached image(s) from tool output:"
+                        pending_images.append({"type": "input_text", "text": label})
+                        pending_images.extend(images)
+                        continue
+                new_items.append(item)
+            else:
+                flush_images()
+                new_items.append(item)
+        flush_images()
+        if input_changed:
+            doc["input"] = new_items
+            changed = True
+
+    return json.dumps(doc).encode() if changed else body
+```
+
 ### 快速健康检查
 ```bash
 export OPENAI_BASE_URL="http://127.0.0.1:8000/v1"

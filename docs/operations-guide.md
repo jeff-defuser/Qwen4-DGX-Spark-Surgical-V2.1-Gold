@@ -122,6 +122,69 @@ free -h && nvidia-smi --query-gpu=name,clocks.gr,temperature.gpu,power.draw --fo
   - **Accepted:** `none` (or `off`), `low`, `high` *(recommended default)*, `xhigh`
   - **Rejected (`HTTP 400`):** `minimal`, `medium`, `max` — never configure `medium` as default effort in client configs (Pi, Hermes, OpenCode, Kimi Code, etc.)!
 
+### `/v1/responses` Compatibility Notes (`VLLM_USE_RUST_FRONTEND=1`)
+
+When serving with the Rust frontend (`vllm-rs`), two `/v1/responses` request shapes sent by coding agents such as Pi (`pi-ai`) trigger `HTTP 400` unless normalized by a front-end reverse proxy:
+
+1. **Non-empty `include` (e.g. `["reasoning.encrypted_content"]`)**: `vllm-rs` returns `400` because reasoning arrives as plain text in its reasoning item. Drop the top-level `include` field.
+2. **`input_image` parts inside `function_call_output.output`**: `vllm-rs` rejects non-text parts in tool results (`function_call_output only supports text content parts; got part type 'input_image'`). Keep the text parts in `function_call_output` (or use a placeholder string if image-only) and hoist the `input_image` parts—labeled by `call_id`—into a `user` message immediately following the contiguous `function_call_output` batch.
+
+Deterministic Python normalizer for a reverse proxy in front of `POST /v1/responses`:
+
+```python
+import json
+from typing import Any
+
+def normalize_responses_body(body: bytes | None) -> bytes | None:
+    if not body:
+        return body
+    try:
+        doc = json.loads(body)
+    except ValueError:
+        return body
+    if not isinstance(doc, dict):
+        return body
+
+    changed = doc.pop("include", None) is not None
+    items = doc.get("input")
+    if isinstance(items, list):
+        new_items: list[Any] = []
+        pending_images: list[dict[str, Any]] = []
+        input_changed = False
+
+        def flush_images() -> None:
+            if pending_images:
+                new_items.append({"role": "user", "content": list(pending_images)})
+                pending_images.clear()
+
+        for item in items:
+            if isinstance(item, dict) and item.get("type") == "function_call_output":
+                output = item.get("output")
+                if isinstance(output, list):
+                    kept = [p for p in output if not (isinstance(p, dict) and p.get("type") == "input_image")]
+                    images = [p for p in output if isinstance(p, dict) and p.get("type") == "input_image"]
+                    if images:
+                        input_changed = True
+                        rewritten = dict(item)
+                        rewritten["output"] = kept if kept else "[image attached in following user message]"
+                        new_items.append(rewritten)
+                        call_id = item.get("call_id")
+                        label = f"Attached image(s) from tool output ({call_id}):" if call_id else "Attached image(s) from tool output:"
+                        pending_images.append({"type": "input_text", "text": label})
+                        pending_images.extend(images)
+                        continue
+                new_items.append(item)
+            else:
+                flush_images()
+                new_items.append(item)
+        flush_images()
+        if input_changed:
+            doc["input"] = new_items
+            changed = True
+
+    return json.dumps(doc).encode() if changed else body
+```
+
 ### Quick Health Check
 ```bash
 export OPENAI_BASE_URL="http://127.0.0.1:8000/v1"
