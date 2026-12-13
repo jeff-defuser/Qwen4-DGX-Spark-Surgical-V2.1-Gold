@@ -26,6 +26,10 @@ This project builds on outstanding open-source work from the DGX Spark and vLLM 
 - **[`RadixArk/Qwen4-35B-A3B-Dflash2`](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2)** (Apache-2.0, license officially added 2026-12-07) — DFlash2 speculative drafter used for 7-token dynamic-K speculative decoding.
 - **vLLM & Upstream PR Contributors** — PRs `#71659`, `#66787`, `#71874`, `#71743`, `#54912`, `#71367`, `#66791`, `#71906`, `#71760`, plus FlashInfer and Qwen Team. Full commit-pinned attributions are documented in [`NOTICE`](NOTICE).
 
+### What's New in Surgical V2.2 & V2.3 Golden
+- **Surgical V2.3 Golden (Current Default — `NUM_EXPERTS_PER_TOK=12`):** Test-time MoE Top-K expansion (`k=8 -> 12` plain via native vLLM `--hf-overrides`, zero image rebuild). Lifts the full **180-case 4-suite R2 quality audit** from `146/180 (81.11%)` to **`154/180 (85.56%)`** (`+4.44 pp`, `+11/-3`, McNemar `p=0.0574`), led by **Suite 1 Subagent/Structured `+14.0 pp`** (`1b_ifeval_constraints` `+26.7 pp`, `1c_batch_classify` `+20.0 pp`) and **Suite 3 Long Context `97.8%`**, while keeping total 180-case wall time only `+6.0%` above V2.2 (`1.76×` faster than stock vLLM). See [`docs/surgical-v23-upgrade-report.md`](docs/surgical-v23-upgrade-report.md).
+- **Surgical V2.2 Golden (`qwen4-surgical-v2.2:golden`, `0011` patch):** Pins container threads to GB10's ten 3.90 GHz Cortex-X925 performance cores (`--cpuset-cpus="5-9,15-19"`) and adds lossless online DFlash2 draft-body quantization (`mlp/fc -> nvfp4_weight_only`, `self_attn -> fp8_per_block`), delivering `+6.6%` short decode, `+15.2%` 8K decode, and `+1.73 GiB` freer RAM with `3/3` bit-exact greedy parity. See [`docs/surgical-v22-tuning-report.md`](docs/surgical-v22-tuning-report.md).
+
 ### What Surgical V2.1 Gold Adds
 1. **Quality-First Golden Calibration (`knob_c`):** Disables lossy `T2-1` dense/lm_head quantization (`QWEN4_T21_HYBRID_DENSE=""`) so all 160 dense layers (`shared_expert`, `gdn`, `qsa`) and the 248K-vocab `lm_head` stay in native **BF16**—eliminating 100% of factual/formatting KL regressions while keeping **2.01× decode speedup** over stock vLLM.
 2. **Packed Mamba Multi-Checkpoint Prefix Caching (`0009`):** `PACKED_BLOCK_SIZE=1024`, `MIN_MAMBA_STATES=4` with `FP8` KV + `FP8` indexer KV + `float16` Mamba SSM state → **~3.96M KV tokens** (`3.78×` concurrency at **1M context**) with **0.00 MiB swap growth**.
@@ -85,18 +89,21 @@ huggingface-cli download RadixArk/Qwen4-35B-A3B-Dflash2 \
 ```
 
 ### 3. Build the Docker Image
-Builds on `vllm/vllm-openai:qwen4`, applies the 9 patches, AOT-compiles all 4 native `sm_121a` CUDA extensions + `ple_aio_native.so`, and runs build-time invariant checks:
+Builds on `vllm/vllm-openai:qwen4`, applies the 10 patches (`0001..0011`), AOT-compiles all 4 native `sm_121a` CUDA extensions + `ple_aio_native.so`, and runs build-time invariant checks:
 ```bash
 git clone https://github.com/jeff-defuser/Qwen4-DGX-Spark-Surgical-V2.1-Gold.git
 cd Qwen4-DGX-Spark-Surgical-V2.1-Gold
 
-docker build -t qwen4-surgical-v2.1:golden .
+docker build -t qwen4-surgical-v2.2:golden .
 ```
 
-### 4. Launch Surgical V2.1 Gold
+### 4. Launch Surgical V2.3 Golden
 ```bash
-# Default Golden config (Full BF16 dense+lm_head, O1/T2-2/O6 sm_121a kernels, DFlash2 k=7 dynK, 1M context)
+# Default V2.3 Golden config (k=12 plain, Full BF16 dense+lm_head, O1/T2-2/O6 sm_121a kernels, DFlash2 k=7 dynK + quantized draft body, X925 CPU pinning, 1M context)
 MODELS_DIR="${HOME}/models" ./scripts/launch.sh
+
+# Optional: launch V2.2 Golden (k=8) for maximum raw throughput
+NUM_EXPERTS_PER_TOK=8 MODELS_DIR="${HOME}/models" ./scripts/launch.sh
 
 # Stop cleanly (drains active requests & releases GPU lease)
 ./scripts/stop.sh
@@ -126,8 +133,11 @@ curl -sS http://127.0.0.1:8000/v1/chat/completions \
 
 Every optimization can be independently toggled via environment variables for A/B testing:
 
-| Env Variable | V2.1 Gold Default | Purpose |
+| Env Variable | V2.3 Golden Default | Purpose |
 |---|---:|---|
+| `NUM_EXPERTS_PER_TOK` | `12` | **V2.3 Golden quality sweet spot (`k=12` plain):** passes `--hf-overrides '{"text_config":{"num_experts_per_tok": 12}}'`. Set `8` to revert to V2.2 stock `k=8` max-speed mode. |
+| `CPUSET_CPUS` | `5-9,15-19` | **V2.2 X925 big-core pinning:** keeps `EngineCore` and `vllm-rs` off the 2.81 GHz Cortex-A725 cores. |
+| `DRAFT_QUANT_CONFIG` | `mlp/fc: nvfp4, attn: fp8` | **V2.2 DFlash2 body online quant (`0011`):** lossless target quality, `-1.45 ms/round` draft latency, `+1.73 GiB` freer RAM. |
 | `QWEN4_T21_HYBRID_DENSE` | `""` *(empty)* | **Golden Quality-First setting:** keeps dense layers & `lm_head` in native `BF16`. Set `lm_head,shared_expert,gdn,qsa` to enable `T2-1` max-speed mode (~95 tok/s, higher KL). |
 | `QWEN4_O1_MOE_W8A16` | `1` | Native `sm_121a` W8A16 TensorCore decode MoE kernel |
 | `QWEN4_T22_PREFILL_MOE` | `1` | Native `sm_121a` FP8 TC prefill MoE kernel (`min_m=2048`) |
@@ -209,6 +219,8 @@ uv run spark-bench single \
 ---
 
 ## Documentation
+- **Surgical V2.3 Golden Upgrade & 180-Case Benchmark Report:** [English (`docs/surgical-v23-upgrade-report.md`)](docs/surgical-v23-upgrade-report.md) | [简体中文 (`docs/surgical-v23-upgrade-report.zh-CN.md`)](docs/surgical-v23-upgrade-report.zh-CN.md)
+- **Surgical V2.2 Tuning Report (X925 Pinning & DFlash2 Body Quant):** [`docs/surgical-v22-tuning-report.md`](docs/surgical-v22-tuning-report.md)
 - **Production Operations & Client Setup:** [English (`docs/operations-guide.md`)](docs/operations-guide.md) | [简体中文 (`docs/operations-guide.zh-CN.md`)](docs/operations-guide.zh-CN.md)
 - **Quality Audit & Golden Calibration Report:** [English (`docs/quality-audit-report.md`)](docs/quality-audit-report.md) | [简体中文 (`docs/quality-audit-report.zh-CN.md`)](docs/quality-audit-report.zh-CN.md)
 - **Z3 Formal Invariant Proofs (`I1..I7`):** [`tests/proofs/PROOF_SUMMARY.md`](tests/proofs/PROOF_SUMMARY.md)

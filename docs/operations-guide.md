@@ -2,10 +2,10 @@
 
 <p><strong>English</strong> | <a href="operations-guide.zh-CN.md">简体中文</a> | <a href="../README.md">← Back to README</a></p>
 
-**Release:** `Surgical V2.1 Gold`  
-**Docker Image Tag:** `qwen4-surgical-v2.1:golden`  
+**Release:** `Surgical V2.3 Golden` *(builds on V2.1 `knob_c` + V2.2 X925 pinning & DFlash2 body quant)*  
+**Docker Image Tag:** `qwen4-surgical-v2.2:golden`  
 **Target Hardware:** 1× NVIDIA DGX Spark (GB10 `sm_121a`, 121.6 GiB Unified Memory — ASUS Ascent GX10, MSI EdgeXpert, NVIDIA DGX Spark FE)  
-**Audit Evidence:** [`quality-audit-report.md`](quality-audit-report.md) (`PASS_QUALITY_FIRST_GOLDEN_KNOB_C`)
+**Audit Evidence:** [`surgical-v23-upgrade-report.md`](surgical-v23-upgrade-report.md) | [`surgical-v22-tuning-report.md`](surgical-v22-tuning-report.md) | [`quality-audit-report.md`](quality-audit-report.md)
 
 ---
 
@@ -39,7 +39,7 @@ To run `Surgical V2.1 Gold` as an auto-starting background service on your DGX S
 
 ```ini
 [Unit]
-Description=Qwen4-35B-A3B-FP8 Surgical V2.1 Gold (1M ctx, Full BF16 dense+lm_head, DFlash2)
+Description=Qwen4-35B-A3B-FP8 Surgical V2.3 Golden (k=12 plain, 1M ctx, Full BF16 dense+lm_head, X925 pinned, DFlash2 quant)
 After=network-online.target docker.service
 
 [Service]
@@ -58,6 +58,7 @@ ExecStartPre=/usr/bin/mkdir -p %h/.cache/qwen4-surgical-v21-golden-jit/triton \
   %h/.cache/qwen4-surgical-v21-golden-jit/b12x \
   %h/.cache/qwen4-surgical-v21-golden-jit/xdg
 ExecStart=/usr/bin/docker run --rm --name qwen4-35b-fp8 \
+  --cpuset-cpus=5-9,15-19 \
   --gpus all --ipc=host --network host --shm-size=16g \
   --ulimit memlock=-1 --ulimit stack=67108864 \
   -v %h/models/Qwen4-35B-A3B-FP8:/model:ro \
@@ -80,9 +81,11 @@ ExecStart=/usr/bin/docker run --rm --name qwen4-35b-fp8 \
   -e QWEN4_T22_PREFILL_MOE=1 -e QWEN4_T22_MIN_M=2048 -e QWEN4_T22_BM_MODE=0 \
   -e QWEN4_T21_HYBRID_DENSE= -e QWEN4_O2_DENSE_TC=1 \
   -e QWEN4_O6_DFLASH2_FAST=1 -e QWEN4_O6_CONV_EDGE=0 \
-  qwen4-surgical-v2.1:golden /model \
+  qwen4-surgical-v2.2:golden /model \
   --served-model-name Qwen4-35B-A3B Qwen4-35B-A3B-FP8 Qwen/Qwen4-35B-A3B-FP8 \
-  --host 127.0.0.1 --port 8000 --trust-remote-code --tensor-parallel-size 1 \
+  --host 127.0.0.1 --port 8000 --trust-remote-code \
+  --hf-overrides '{"text_config":{"num_experts_per_tok": 12}}' \
+  --tensor-parallel-size 1 \
   --kv-cache-dtype fp8 --attention-config.indexer_kv_dtype fp8 \
   --mamba-ssm-cache-dtype float16 --gpu-memory-utilization 0.75 \
   --max-model-len 1048576 --max-num-batched-tokens 8192 \
@@ -91,7 +94,7 @@ ExecStart=/usr/bin/docker run --rm --name qwen4-35b-fp8 \
   --tool-call-parser qwen4 --reasoning-parser qwen4 \
   --engram-config '{"disk_offload": true}' \
   --compilation-config '{"cudagraph_mode":"FULL_AND_PIECEWISE","prefill_cudagraph_capture_token_sizes":[1,2,4,8,16,32,64,128,256],"decode_cudagraph_capture_request_sizes":[1,2,4,8,16]}' \
-  --speculative-config '{"method":"dflash","model":"/drafter","num_speculative_tokens":7,"kv_cache_dtype":"bfloat16","draft_lm_head_quantization":"nvfp4","num_speculative_tokens_per_batch_size":[[1,2,7],[3,4,4],[5,256,3]]}'
+  --speculative-config '{"method":"dflash","model":"/drafter","num_speculative_tokens":7,"kv_cache_dtype":"bfloat16","draft_lm_head_quantization":"nvfp4","num_speculative_tokens_per_batch_size":[[1,2,7],[3,4,4],[5,256,3]],"quantization_config":{"targets":{"re:.*[.]mlp[.](gate_up_proj|down_proj)$":"nvfp4_weight_only","re:.*[.]fc$":"nvfp4_weight_only","re:.*[.]self_attn[.](qkv_proj|o_proj)$":"fp8_per_block"}}}'
 ExecStop=/usr/bin/docker stop -t 15 qwen4-35b-fp8
 
 [Install]

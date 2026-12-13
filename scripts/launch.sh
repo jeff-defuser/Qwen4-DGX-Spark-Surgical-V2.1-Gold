@@ -7,9 +7,10 @@ ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 LEASE_MGR="${SCRIPT_DIR}/gpu_lease.sh"
 LEASE_FILE="${SPARK_GPU_LEASE:-/tmp/spark-gpu.lease}"
 
-IMAGE="${IMAGE:-qwen4-surgical-v2.1:golden}"
+IMAGE="${IMAGE:-qwen4-surgical-v2.2:golden}"
 CONTAINER_NAME="${CONTAINER_NAME:-qwen4-surgical-v2}"
 PORT="${PORT:-8000}"
+CPUSET_CPUS="${CPUSET_CPUS-5-9,15-19}"
 LEASE_OWNER="${LEASE_OWNER:-$(whoami)-${CONTAINER_NAME}}"
 
 # Model & weights (:ro)
@@ -28,6 +29,13 @@ fi
 DRAFTER_DIR="${DRAFTER_DIR:-${MODELS_DIR}/Qwen4-35B-A3B-Dflash2}"
 SERVED_MODEL_NAME="${SERVED_MODEL_NAME:-Qwen4-35B-A3B-FP8}"
 
+# Surgical V2.3 Golden: Test-time MoE Top-K expansion (k=12 plain; set 8 for V2.2 baseline)
+NUM_EXPERTS_PER_TOK="${NUM_EXPERTS_PER_TOK:-12}"
+HF_OVERRIDES="${HF_OVERRIDES-}"
+if [ -z "$HF_OVERRIDES" ] && [ -n "$NUM_EXPERTS_PER_TOK" ] && [ "$NUM_EXPERTS_PER_TOK" != "8" ]; then
+  HF_OVERRIDES="{\"text_config\":{\"num_experts_per_tok\": ${NUM_EXPERTS_PER_TOK}}}"
+fi
+
 # Speculative decoding toggles: dflash2 | mtp | none
 SPEC_MODE="${SPEC_MODE:-dflash2}"
 if [ -z "${NUM_SPEC_TOKENS+x}" ]; then
@@ -41,6 +49,7 @@ DRAFT_MODEL="${DRAFT_MODEL:-/drafter}"
 DRAFT_KV_DTYPE="${DRAFT_KV_DTYPE:-bfloat16}"
 DRAFT_LM_HEAD_QUANT="${DRAFT_LM_HEAD_QUANT-nvfp4}"
 DRAFT_QUANT="${DRAFT_QUANT-}"
+DRAFT_QUANT_CONFIG="${DRAFT_QUANT_CONFIG-{\"targets\":{\"re:.*[.]mlp[.](gate_up_proj|down_proj)$\":\"nvfp4_weight_only\",\"re:.*[.]fc$\":\"nvfp4_weight_only\",\"re:.*[.]self_attn[.](qkv_proj|o_proj)$\":\"fp8_per_block\"}}}"
 DYNK_SCHEDULE="${DYNK_SCHEDULE-[[1,2,7],[3,4,4],[5,256,3]]}"
 DRAFT_ATTN_BACKEND="${DRAFT_ATTN_BACKEND-}"
 ENABLE_ADAPTIVE_VERIFICATION="${ENABLE_ADAPTIVE_VERIFICATION:-0}"
@@ -144,6 +153,10 @@ VLLM_ARGS=(
   --max-model-len "$MAX_MODEL_LEN"
 )
 
+if [ -n "$HF_OVERRIDES" ]; then
+  VLLM_ARGS+=(--hf-overrides "$HF_OVERRIDES")
+fi
+
 if [ "$ENABLE_PREFIX_CACHING" = "1" ]; then
   VLLM_ARGS+=(--enable-prefix-caching)
 else
@@ -202,9 +215,9 @@ DOCKER_MOUNTS=(
 SPEC_JSON=""
 if [ "$SPEC_MODE" = "dflash2" ]; then
   DOCKER_MOUNTS+=(-v "${DRAFTER_DIR}:/drafter:ro")
-  SPEC_JSON="$(python3 - "$DRAFT_MODEL" "$NUM_SPEC_TOKENS" "$DRAFT_KV_DTYPE" "$DRAFT_LM_HEAD_QUANT" "$DRAFT_QUANT" "$DYNK_SCHEDULE" "$DRAFT_ATTN_BACKEND" "$ENABLE_ADAPTIVE_VERIFICATION" <<'PY'
+  SPEC_JSON="$(python3 - "$DRAFT_MODEL" "$NUM_SPEC_TOKENS" "$DRAFT_KV_DTYPE" "$DRAFT_LM_HEAD_QUANT" "$DRAFT_QUANT" "$DYNK_SCHEDULE" "$DRAFT_ATTN_BACKEND" "$ENABLE_ADAPTIVE_VERIFICATION" "$DRAFT_QUANT_CONFIG" <<'PY'
 import json, sys
-model, nspec, kv_dt, lm_q, d_q, dynk, attn_be, adapt_v = sys.argv[1:9]
+model, nspec, kv_dt, lm_q, d_q, dynk, attn_be, adapt_v, dq_cfg = sys.argv[1:10]
 d = {
     "method": "dflash",
     "model": model,
@@ -216,6 +229,8 @@ if lm_q:
     d["draft_lm_head_quantization"] = lm_q
 if d_q:
     d["quantization"] = d_q
+if dq_cfg:
+    d["quantization_config"] = json.loads(dq_cfg)
 if dynk:
     d["num_speculative_tokens_per_batch_size"] = json.loads(dynk)
 if attn_be:
@@ -301,9 +316,13 @@ if [ -n "$EXTRA_DOCKER_ENV" ]; then
 fi
 
 if [ "$DRY_RUN" = "1" ]; then
-  echo "[dry-run] image=$IMAGE ($IMAGE_ID) uncensored=$UNCENSORED spec=$SPEC_MODE moe=$MOE_BACKEND t21='$QWEN4_T21_HYBRID_DENSE' t22=$QWEN4_T22_PREFILL_MOE"
-  printf 'docker run -d --name %q --gpus all --ipc=host --shm-size=16g --ulimit memlock=-1 --ulimit stack=67108864 -p %q ' \
-    "$CONTAINER_NAME" "0.0.0.0:${PORT}:8000"
+  echo "[dry-run] image=$IMAGE ($IMAGE_ID) uncensored=$UNCENSORED topk=$NUM_EXPERTS_PER_TOK cpuset='$CPUSET_CPUS' spec=$SPEC_MODE moe=$MOE_BACKEND t21='$QWEN4_T21_HYBRID_DENSE' t22=$QWEN4_T22_PREFILL_MOE"
+  printf 'docker run -d --name %q ' "$CONTAINER_NAME"
+  if [ -n "$CPUSET_CPUS" ]; then
+    printf -- '--cpuset-cpus=%q ' "$CPUSET_CPUS"
+  fi
+  printf -- '--gpus all --ipc=host --shm-size=16g --ulimit memlock=-1 --ulimit stack=67108864 -p %q ' \
+    "0.0.0.0:${PORT}:8000"
   printf '%q ' "${DOCKER_MOUNTS[@]}" "${DOCKER_ENV_ARGS[@]}" "$IMAGE" "${VLLM_ARGS[@]}"
   echo
   exit 0
@@ -355,8 +374,14 @@ echo "[launch.sh] JIT cache: $JIT_ROOT | log: $LOG_FILE"
 
 T0_NS="$(date +%s%N)"
 
+DOCKER_CPUSET_ARGS=()
+if [ -n "$CPUSET_CPUS" ]; then
+  DOCKER_CPUSET_ARGS+=(--cpuset-cpus="$CPUSET_CPUS")
+fi
+
 docker run -d \
   --name "$CONTAINER_NAME" \
+  "${DOCKER_CPUSET_ARGS[@]}" \
   --gpus all \
   --ipc=host \
   --shm-size=16g \
@@ -452,6 +477,8 @@ cat > "$ROOT/.run-state/last_launch.json" <<JSON_EOF
   "image": "$IMAGE",
   "image_id": "$IMAGE_ID",
   "uncensored": $UNCENSORED,
+  "num_experts_per_tok": ${NUM_EXPERTS_PER_TOK:-8},
+  "cpuset_cpus": $(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$CPUSET_CPUS"),
   "spec_mode": "$SPEC_MODE",
   "num_spec_tokens": $NUM_SPEC_TOKENS,
   "dynk_schedule": $(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$DYNK_SCHEDULE"),
