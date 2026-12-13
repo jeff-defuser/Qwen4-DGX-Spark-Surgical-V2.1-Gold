@@ -125,8 +125,8 @@ huggingface-cli download RadixArk/Qwen4-35B-A3B-Dflash2 \
 ### 3. 构建 Docker 镜像
 基于 `vllm/vllm-openai:qwen4`，自动应用 10 个外科手术补丁（`0001..0011`）、AOT 预编译 4 个原生 `sm_121a` CUDA 扩展与 `ple_aio_native.so`，并执行构建期不变量自检：
 ```bash
-git clone https://github.com/jeff-defuser/Qwen4-DGX-Spark-Surgical-V2.3-Golden.git
-cd Qwen4-DGX-Spark-Surgical-V2.3-Golden
+git clone https://github.com/jeff-defuser/Qwen4-DGX-Spark-Surgical-V2.31-Golden.git
+cd Qwen4-DGX-Spark-Surgical-V2.31-Golden
 
 docker build -t qwen4-surgical-v2.31:golden .
 ```

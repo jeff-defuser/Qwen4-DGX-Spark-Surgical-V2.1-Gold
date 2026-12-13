@@ -125,8 +125,8 @@ huggingface-cli download RadixArk/Qwen4-35B-A3B-Dflash2 \
 ### 3. Build the Docker Image
 Builds on `vllm/vllm-openai:qwen4`, applies the 10 patches (`0001..0011`), AOT-compiles all 4 native `sm_121a` CUDA extensions + `ple_aio_native.so`, and runs build-time invariant checks:
 ```bash
-git clone https://github.com/jeff-defuser/Qwen4-DGX-Spark-Surgical-V2.3-Golden.git
-cd Qwen4-DGX-Spark-Surgical-V2.3-Golden
+git clone https://github.com/jeff-defuser/Qwen4-DGX-Spark-Surgical-V2.31-Golden.git
+cd Qwen4-DGX-Spark-Surgical-V2.31-Golden
 
 docker build -t qwen4-surgical-v2.31:golden .
 ```

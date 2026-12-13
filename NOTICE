@@ -1,8 +1,8 @@
 NOTICE
 ======
 
-Qwen4 DGX Spark Surgical V2.1 Gold
-Copyright 2026 Contributors to Qwen4-DGX-Spark-Surgical-V2.1-Gold
+Qwen4 DGX Spark Surgical V2.31 Golden
+Copyright 2026 Contributors to Qwen4-DGX-Spark-Surgical-V2.31-Golden
 
 This repository packages a Quality-First vLLM serving stack, native sm_121a
 CUDA/C11 kernels, formal Z3 invariant proofs, optional BF16 attention splice
