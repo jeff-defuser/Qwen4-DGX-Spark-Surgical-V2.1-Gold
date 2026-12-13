@@ -15,7 +15,7 @@
 
 ## 1. 核心结论
 
-针对 2026 年 12 月社区关于将 `Qwen4-35B-A3B` 激活专家翻倍（`k=8 -> 16`）并反向应用 EMNLP 2026 *"Watch Your Norms"* 公式 4（`token_alpha`，`arXiv:2612.13386`）的讨论，我们在 GB10 上完成了四路受控 A/B 审计（`k=8`、`k=12 plain`、`k=12 + token_alpha`、`k=16 + token_alpha`），并对最终上线的 V2.3 Golden 补全了标准 `spark-bench` 速度对比和全量 180 题四套件 R2 质量审计。
+致谢与来源说明：2026 年 12 月，社区开发者 **`namastex888`**（`sgl-project/sglang#57122`、PR `#57197`、Reddit `r/Qwen_AI`）基于 Ebing & Glavaš 的 EMNLP 2026 论文 *"Watch Your Norms"*（`arXiv:2612.13386`）率先提出在 `Qwen4-35B-A3B` 上进行测试期 MoE Top-K 扩容（`k=8 -> 16` + 公式 4 `token_alpha`）。V2.3 的测试期扩容思路归功于 `namastex888` 及原论文作者；我们在 GB10 上完成了四路受控 A/B 审计（`k=8`、`k=12 plain`、`k=12 + token_alpha`、`k=16 + token_alpha`），并对最终上线的 V2.3 Golden 补全了标准 `spark-bench` 速度对比和全量 180 题四套件 R2 质量审计。
 
 **关键结论与工程决策：**
 1. **否决 `k=16 + Eq. 4 (token_alpha)`：** GB10 为 273 GB/s 统一 LPDDR5x 带宽（RTX PRO 6000 为 ~1.8 TB/s GDDR7），`k=8 -> 16` 导致单步解码延迟增加 **+37.2%**（`44.78 -> 61.43 ms/step`），`B=1` 吞吐下降 **-23.5%**，DFlash2 接受效率下降 **-6.0%**，编码题正确率反降（`5/8 -> 4/8`），端到端总耗时慢 **+38.6%**。

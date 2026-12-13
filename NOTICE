@@ -130,3 +130,14 @@ Zero AGPL-3.0 code is included in this repository.
    - Z3 formal invariant proofs (tests/proofs/test_i1..i7), historical bug
      regression tests (B1..B13), GPU invariant fuzzing (I8..I14), and
      spark-llm-bench evaluation harness (bench/).
+
+9. Surgical V2.2 & V2.3 Golden Additions and Credits (Apache-2.0):
+   - V2.2 Golden: Inspired by Djordje-Stojanovic/dgx-spark-inferencetune
+     (https://github.com/Djordje-Stojanovic/dgx-spark-inferencetune) for
+     Cortex-X925 big-core CPU pinning (--cpuset-cpus="5-9,15-19") and online
+     DFlash2 draft-body quantization (patches/0011-dflash2-draft-quantization-config.patch).
+   - V2.3 Golden: Test-time MoE Top-K expansion (num_experts_per_tok=12 plain)
+     credited to namastex888 (https://github.com/sgl-project/sglang/issues/57122,
+     PR #57197, Reddit r/Qwen_AI) and Ebing & Glavaš ("Watch Your Norms: On
+     Test-Time Expert Reduction in Multilingual MoEs", EMNLP 2026,
+     arXiv:2612.13386).

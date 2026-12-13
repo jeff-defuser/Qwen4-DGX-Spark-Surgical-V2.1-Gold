@@ -15,7 +15,7 @@
 
 ## 1. Executive Summary
 
-Following December 2026 community reports (`sgl-project/sglang#57122`, PR `#57197`) claiming that doubling active MoE experts (`k=8 -> 16`) on `Qwen4-35B-A3B` together with a reverse application of EMNLP 2026 *"Watch Your Norms"* Eq. 4 (`token_alpha`, Ebing & Glavaš, `arXiv:2612.13386`) improves accuracy and wall time on an RTX PRO 6000 (GDDR7 ~1.8 TB/s), we ran a 4-way controlled A/B audit on GB10 (`k=8` stock, `k=12` plain, `k=12 + token_alpha`, `k=16 + token_alpha`), followed by full `spark-bench` speed verification and the complete 180-case 4-suite R2 quality audit.
+Following December 2026 community work by **`namastex888`** (`sgl-project/sglang#57122`, PR `#57197`, Reddit `r/Qwen_AI`) — who pioneered test-time MoE Top-K expansion (`k=8 -> 16`) on `Qwen4-35B-A3B` together with a reverse application of EMNLP 2026 *"Watch Your Norms"* Eq. 4 (`token_alpha`, Ebing & Glavaš, `arXiv:2612.13386`) on an RTX PRO 6000 (GDDR7 ~1.8 TB/s) — we ran a 4-way controlled A/B audit on GB10 (`k=8` stock, `k=12` plain, `k=12 + token_alpha`, `k=16 + token_alpha`), followed by full `spark-bench` speed verification and the complete 180-case 4-suite R2 quality audit. Full credit for the test-time MoE Top-K expansion idea goes to `namastex888` and Ebing & Glavaš.
 
 **Key Findings & Decisions:**
 1. **`k=16 + Eq. 4 (token_alpha)` — REJECTED on GB10.** On unified LPDDR5x (273 GB/s vs. PRO 6000 ~1.8 TB/s GDDR7), doubling `k=8 -> 16` increased single-stream decode step latency by **+37.2%** (`44.78 -> 61.43 ms/step`), cut `B=1` throughput by **-23.5%**, degraded DFlash2 efficiency by **-6.0%**, regressed coding accuracy (`5/8 -> 4/8`), and finished **+38.6% slower** end-to-end.
