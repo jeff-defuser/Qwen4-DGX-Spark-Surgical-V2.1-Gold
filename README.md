@@ -69,6 +69,16 @@ Measured with `spark-bench` (`--short-runs 5 --long-runs 3 --thinking off`, same
 | **R2 180-Case Glitches / Output Tokens** | `5` / `41,407` | `4` / `41,280` | `4` / `41,280` | **`3` / `40,011` (`-3.1%`)** |
 | **R2 180-Case Cumulative Wall Time** | `2,295.3 s` | `1,231.8 s` | `~1,231.8 s` | **`1,306.0 s`** (`+6.0%` vs V2.2, **`1.76×`** vs Stock) |
 
+### Why Surgical V2.3 Looks Slower on Paper — and Why That's Our Goal
+
+At first glance, the `spark-bench` table above looks like a step backward: moving from V2.2 (`k=8`) to V2.3 (`k=12`) reduces raw decode throughput everywhere (`-11%` to `-17%` single-stream short, `-29%` to `-40%` 8K non-thinking decode, `-8%` to `-13%` multi-agent `c=4`/`c=8`).
+
+That trade-off is **intentional** — and follows the exact same **Quality-First** philosophy that made V2.1 Gold disable lossy `T2-1` dense quantization (giving up `95 → 83 tok/s` to eliminate factual/formatting KL regressions):
+
+1. **Better First-Try Accuracy Beats Faster Wrong Answers:** Activating 12 routed experts per token (`+50%` routed capacity) raises the full 180-case R2 pass rate from `81.11%` to **`85.56%`** (`+4.44 pp`, surpassing even official Stock vLLM), pushes **Suite 1 Subagent/IFEval constraints up `+14.0 pp`** (`1b_ifeval_constraints` `+26.7 pp`, `1c_batch_classify` `+20.0 pp`), and takes the 24-task coding/math/tool battery from `20/24` to **`24/24 (100%)`**. In real agentic workflows, avoiding a single failed tool call or constraint violation saves an entire retry round.
+2. **Shorter Thinking & Tighter Outputs Offset the Bandwidth Tax:** With richer expert capacity per step, the model hesitates and backtracks less. Mean output length dropped **`-19.0%`** on the 24-task reasoning battery — making V2.3 finish **`-7.4%` faster in real wall time** (`130.89 s` vs `141.34 s`) despite slower per-token decode. Across the full 180-case R2 suite, tighter outputs (`-3.1%` overall, `-7.4%` to `-9.9%` on daily/multimodal tasks) kept total wall time only **`+6.0%`** above V2.2 (`1.76×` faster than Stock vLLM).
+3. **Zero Lock-In Between Speed and Quality:** V2.2 (`k=8`) and V2.3 (`k=12`) run on the exact same container image. Keep `NUM_EXPERTS_PER_TOK=12` (default) for daily coding, reasoning, and agent orchestration; pass `NUM_EXPERTS_PER_TOK=8` whenever you want peak raw tok/s.
+
 > **Baseline Calibration (`V2.1 Gold` vs `Stock` & `T2-1 ON`):**
 
 | Metric | Stock vLLM (`stock_gold`) | Surgical V2 Default (`T2-1` ON) | **Surgical V2.1 Gold (`knob_c`)** |
@@ -113,8 +123,8 @@ huggingface-cli download RadixArk/Qwen4-35B-A3B-Dflash2 \
 ### 3. Build the Docker Image
 Builds on `vllm/vllm-openai:qwen4`, applies the 10 patches (`0001..0011`), AOT-compiles all 4 native `sm_121a` CUDA extensions + `ple_aio_native.so`, and runs build-time invariant checks:
 ```bash
-git clone https://github.com/jeff-defuser/Qwen4-DGX-Spark-Surgical-V2.1-Gold.git
-cd Qwen4-DGX-Spark-Surgical-V2.1-Gold
+git clone https://github.com/jeff-defuser/Qwen4-DGX-Spark-Surgical-V2.3-Golden.git
+cd Qwen4-DGX-Spark-Surgical-V2.3-Golden
 
 docker build -t qwen4-surgical-v2.2:golden .
 ```

@@ -69,6 +69,16 @@
 | **R2 180 题 Glitch 数 / 总输出 Tokens** | `5` / `41,407` | `4` / `41,280` | `4` / `41,280` | **`3` / `40,011` (`-3.1%`)** |
 | **R2 180 题真实累计请求耗时** | `2,295.3 s` | `1,231.8 s` | `~1,231.8 s` | **`1,306.0 s`**（较 V2.2 `+6.0%`，较 Stock 快 **`1.76×`**） |
 
+### 为什么 Surgical V2.3 纸面速度「全面变慢」，但这恰恰是我们的目标
+
+单看上面的 `spark-bench` 纯速度表，从 V2.2 (`k=8`) 升到 V2.3 (`k=12`) 似乎是一次「倒退」：单流短文本解码下降 `-11%` 至 `-17%`，8K 无思考解码下降 `-29%` 至 `-40%`，`c=4`/`c=8` 多并发也下降 `-8%` 至 `-13%`。
+
+这正是我们**有意为之的工程取舍**，也完全延续了本项目一贯的 **「质量优先（Quality-First）」** 原则（正如 V2.1 Gold 宁愿关闭有损的 `T2-1`、放弃 `95 → 83 tok/s`，也要把事实与格式回归清零）：
+
+1. **一次做对，远胜于更快地答错：** 每个 token 激活 12 个路由专家（路由容量 `+50%`）后，全量 180 题 R2 自动评测总通过率从 `81.11%` 跃升至 **`85.56%`**（`+4.44 pp`，反超官方 Stock vLLM），**Suite 1 子代理与强约束任务大涨 `+14.0 pp`**（`1b_ifeval_constraints` `+26.7 pp`、`1c_batch_classify` `+20.0 pp`），24 题编码/数学/工具评测集从 `20/24` 提升至 **`24/24 (100%)`**。在真实 Agent 工作流里，少一次格式出错或返工重试，节省的墙钟时间远超每 token 几毫秒的带宽开销。
+2. **思考更短、输出更凝练，抵消了大部分带宽税：** 单步表征更充分后，模型在推理中的犹豫与绕路明显减少。24 题思考推理集中，平均输出 token 缩短 **`-19.0%`**，端到端总耗时反比 V2.2 **快 `-7.4%`**（`130.89 s` vs `141.34 s`）；全量 180 题 R2 审计中，日常与多模态输出缩短 `-7.4%` 至 `-9.9%`，真实累计耗时仅比 V2.2 多 **`+6.0%`**（仍比官方 Stock vLLM 快 **`1.76×`**）。
+3. **速度与质量随时一键切换、零锁定：** V2.2 (`k=8`) 与 V2.3 (`k=12`) 共用同一个 Docker 镜像。日常编码、深度推理与 Agent 调度保持默认 `NUM_EXPERTS_PER_TOK=12`；如需纯吞吐压测或大批量非思考生成，传入 `NUM_EXPERTS_PER_TOK=8` 即可无缝切回 V2.2。
+
 > **V2.1 质量基线校准对比（`V2.1 Gold` vs `Stock` 与 `T2-1 开`）：**
 
 | 关键指标 | 官方 Stock vLLM (`stock_gold`) | Surgical V2 默认 (`T2-1` 开) | **Surgical V2.1 Gold (`knob_c`)** |
@@ -113,8 +123,8 @@ huggingface-cli download RadixArk/Qwen4-35B-A3B-Dflash2 \
 ### 3. 构建 Docker 镜像
 基于 `vllm/vllm-openai:qwen4`，自动应用 10 个外科手术补丁（`0001..0011`）、AOT 预编译 4 个原生 `sm_121a` CUDA 扩展与 `ple_aio_native.so`，并执行构建期不变量自检：
 ```bash
-git clone https://github.com/jeff-defuser/Qwen4-DGX-Spark-Surgical-V2.1-Gold.git
-cd Qwen4-DGX-Spark-Surgical-V2.1-Gold
+git clone https://github.com/jeff-defuser/Qwen4-DGX-Spark-Surgical-V2.3-Golden.git
+cd Qwen4-DGX-Spark-Surgical-V2.3-Golden
 
 docker build -t qwen4-surgical-v2.2:golden .
 ```
