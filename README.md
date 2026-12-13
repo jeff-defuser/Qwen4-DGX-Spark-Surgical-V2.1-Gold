@@ -1,4 +1,4 @@
-# Qwen4 DGX Spark Surgical V2.1 Gold
+# Qwen4 DGX Spark Surgical V2.3 Golden
 
 <p align="center">
   <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a>
@@ -6,6 +6,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/Version-Surgical%20V2.3%20Golden-goldenrod.svg" alt="Version: Surgical V2.3 Golden">
   <img src="https://img.shields.io/badge/Hardware-NVIDIA%20DGX%20Spark%20(GB10%20sm__121a)-76B900.svg" alt="Hardware: NVIDIA DGX Spark GB10">
   <img src="https://img.shields.io/badge/Model-Qwen4--35B--A3B--FP8-purple.svg" alt="Model: Qwen4-35B-A3B-FP8">
   <img src="https://img.shields.io/badge/Context-1M%20Tokens%20(3.78x%20KV)-orange.svg" alt="Context: 1M Tokens">
@@ -183,8 +184,8 @@ uv run python scripts/generate_suite4_assets.py
 
 # 4. Run single-node or A/B benchmarks via spark-bench
 uv run spark-bench single \
-  --run-name v21_gold_check \
-  --label "DGX-Spark (Surgical V2.1 Gold)" \
+  --run-name v23_golden_check \
+  --label "DGX-Spark (Surgical V2.3 Golden)" \
   --url http://127.0.0.1:8000/v1
 
 # 5. Run live GPU container bug regressions (B1..B12) & fuzz invariants (I8..I14)

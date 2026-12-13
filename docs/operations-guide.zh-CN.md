@@ -1,4 +1,4 @@
-# Qwen4-35B-A3B-FP8 — Surgical V2.1 Gold 生产运维与部署指南
+# Qwen4-35B-A3B-FP8 — Surgical V2.3 Golden 生产运维与部署指南
 
 <p><a href="operations-guide.md">English</a> | <strong>简体中文</strong> | <a href="../README.zh-CN.md">← 返回主文档</a></p>
 
@@ -35,7 +35,7 @@
 
 ## 2. 生产级 `systemd --user` 服务模板
 
-在 DGX Spark 上启用开机自启常驻服务（需先执行 `loginctl enable-linger "$USER"`），创建 `~/.config/systemd/user/qwen4-surgical-v21.service`：
+在 DGX Spark 上启用开机自启常驻服务（需先执行 `loginctl enable-linger "$USER"`），创建 `~/.config/systemd/user/qwen4-surgical-v23.service`：
 
 ```ini
 [Unit]
@@ -104,7 +104,7 @@ WantedBy=default.target
 启用与日常巡检命令：
 ```bash
 systemctl --user daemon-reload
-systemctl --user enable --now qwen4-surgical-v21.service
+systemctl --user enable --now qwen4-surgical-v23.service
 docker logs -f --tail 100 qwen4-35b-fp8
 free -h && nvidia-smi --query-gpu=name,clocks.gr,temperature.gpu,power.draw --format=csv
 ```

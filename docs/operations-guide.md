@@ -1,4 +1,4 @@
-# Qwen4-35B-A3B-FP8 — Surgical V2.1 Gold Operations & Deployment Guide
+# Qwen4-35B-A3B-FP8 — Surgical V2.3 Golden Operations & Deployment Guide
 
 <p><strong>English</strong> | <a href="operations-guide.zh-CN.md">简体中文</a> | <a href="../README.md">← Back to README</a></p>
 
@@ -35,7 +35,7 @@
 
 ## 2. Production `systemd --user` Unit Template
 
-To run `Surgical V2.1 Gold` as an auto-starting background service on your DGX Spark (`loginctl enable-linger "$USER"`), create `~/.config/systemd/user/qwen4-surgical-v21.service`:
+To run `Surgical V2.3 Golden` as an auto-starting background service on your DGX Spark (`loginctl enable-linger "$USER"`), create `~/.config/systemd/user/qwen4-surgical-v23.service`:
 
 ```ini
 [Unit]
@@ -104,7 +104,7 @@ WantedBy=default.target
 Enable and monitor:
 ```bash
 systemctl --user daemon-reload
-systemctl --user enable --now qwen4-surgical-v21.service
+systemctl --user enable --now qwen4-surgical-v23.service
 docker logs -f --tail 100 qwen4-35b-fp8
 free -h && nvidia-smi --query-gpu=name,clocks.gr,temperature.gpu,power.draw --format=csv
 ```

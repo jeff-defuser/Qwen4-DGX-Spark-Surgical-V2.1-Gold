@@ -1,4 +1,4 @@
-# Qwen4 Surgical V2.1 Gold — Engine & GPU Tests
+# Qwen4 Surgical V2.3 Golden — Engine & GPU Tests
 
 Black-box historical bug regression/property tests (`B1..B12`) and GPU/runtime invariant fuzz suites (`I8..I14`) running against live `qwen4-surgical-v2.1:golden`, `/work/hooks`, `/work/kernels`, and `/work/scripts/launch.sh` on NVIDIA DGX Spark (GB10, `sm_121a`).
 
