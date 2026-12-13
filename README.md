@@ -1,4 +1,4 @@
-# Qwen4 DGX Spark Surgical V2.3 Golden
+# Qwen4 DGX Spark Surgical V2.31 Golden
 
 <p align="center">
   <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a>
@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
-  <img src="https://img.shields.io/badge/Version-Surgical%20V2.3%20Golden-goldenrod.svg" alt="Version: Surgical V2.3 Golden">
+  <img src="https://img.shields.io/badge/Version-Surgical%20V2.31%20Golden-goldenrod.svg" alt="Version: Surgical V2.31 Golden">
   <img src="https://img.shields.io/badge/Hardware-NVIDIA%20DGX%20Spark%20(GB10%20sm__121a)-76B900.svg" alt="Hardware: NVIDIA DGX Spark GB10">
   <img src="https://img.shields.io/badge/Model-Qwen4--35B--A3B--FP8-purple.svg" alt="Model: Qwen4-35B-A3B-FP8">
   <img src="https://img.shields.io/badge/Context-1M%20Tokens%20(3.78x%20KV)-orange.svg" alt="Context: 1M Tokens">
@@ -29,8 +29,9 @@ This project builds on outstanding open-source work from the DGX Spark and vLLM 
 - **[`namastex888`](https://github.com/sgl-project/sglang/issues/57122) (`sgl-project/sglang#57122`, PR `#57197`, `r/Qwen_AI`) & Ebing & Glavaš (*"Watch Your Norms"*, EMNLP 2026, `arXiv:2612.13386`)** — Original inspiration for **Surgical V2.3 Golden**: `namastex888` pioneered test-time MoE Top-K expansion (`num_experts_per_tok`) on `Qwen4-35B-A3B` building on Ebing & Glavaš's router-norm study. Our V2.3 work audits that idea specifically on GB10's 273 GB/s unified memory + DFlash2 and adopts `k=12` plain as the verified GB10 sweet spot.
 - **[`Djordje-Stojanovic/dgx-spark-inferencetune`](https://github.com/Djordje-Stojanovic/dgx-spark-inferencetune)** — Inspiration for **Surgical V2.2 Golden**'s Cortex-X925 big-core CPU pinning (`--cpuset-cpus="5-9,15-19"`) and online DFlash2 draft-body quantization (`patches/0011-dflash2-draft-quantization-config.patch`).
 
-### What's New in Surgical V2.2 & V2.3 Golden
-- **Surgical V2.3 Golden (Current Default — `NUM_EXPERTS_PER_TOK=12`):** Test-time MoE Top-K expansion (`k=8 -> 12` plain via native vLLM `--hf-overrides`, zero image rebuild). Lifts the full **180-case 4-suite R2 quality audit** from `146/180 (81.11%)` to **`154/180 (85.56%)`** (`+4.44 pp`, `+11/-3`, McNemar `p=0.0574`), led by **Suite 1 Subagent/Structured `+14.0 pp`** (`1b_ifeval_constraints` `+26.7 pp`, `1c_batch_classify` `+20.0 pp`) and **Suite 3 Long Context `97.8%`**, while keeping total 180-case wall time only `+6.0%` above V2.2 (`1.76×` faster than stock vLLM). See [`docs/surgical-v23-upgrade-report.md`](docs/surgical-v23-upgrade-report.md).
+### What's New in Surgical V2.2, V2.3 & V2.31 Golden
+- **Surgical V2.31 Golden (Current Default — `qwen4-surgical-v2.31:golden`, `QWEN4_O1_MAX_M=20`):** Fixes `O1` (`kernels/moe_w8a16_sm121.cu`) silently falling back to Triton under `k=12` (`RuntimeError('topk_ids must be [M, 8]')`), generalizes `O1` W8A16 TensorCore MoE to dynamic `top_k = 1..16` (100% bit-exact at `k=8`, `-2.15 to -4.26 ms/step` faster than Triton across `M=1..20` at `k=12`), and raises `QWEN4_O1_MAX_M` from `1` to `20` (`c=1..4` DFlash2 speculative verify). Claws back **`+2.8%` overall `spark-bench` score** (`+4.2%` single-user, `+21.5%` 8K decode, `+27.7%` prose) with **`3/3` bit-exact greedy SHA-256 parity** vs V2.3 (`k=12`). Also verifies via A/B benchmark that V2.2's `nvfp4_weight_only` MLP/fc + `fp8_per_block` attn DFlash2 drafter outperforms all-FP8 DFlash2 at `k=12` (`100.88` vs `88.48 tok/s` code, `97.15` vs `93.37 tok/s` thinking).
+- **Surgical V2.3 Golden (`NUM_EXPERTS_PER_TOK=12`):** Test-time MoE Top-K expansion (`k=8 -> 12` plain via native vLLM `--hf-overrides`). Lifts the full **180-case 4-suite R2 quality audit** from `146/180 (81.11%)` to **`154/180 (85.56%)`** (`+4.44 pp`, `+11/-3`, McNemar `p=0.0574`), led by **Suite 1 Subagent/Structured `+14.0 pp`** (`1b_ifeval_constraints` `+26.7 pp`, `1c_batch_classify` `+20.0 pp`) and **Suite 3 Long Context `97.8%`**, while keeping total 180-case wall time only `+6.0%` above V2.2 (`1.76×` faster than stock vLLM). See [`docs/surgical-v23-upgrade-report.md`](docs/surgical-v23-upgrade-report.md).
 - **Surgical V2.2 Golden (`qwen4-surgical-v2.2:golden`, `0011` patch):** Pins container threads to GB10's ten 3.90 GHz Cortex-X925 performance cores (`--cpuset-cpus="5-9,15-19"`) and adds lossless online DFlash2 draft-body quantization (`mlp/fc -> nvfp4_weight_only`, `self_attn -> fp8_per_block`), delivering `+6.6%` short decode, `+15.2%` 8K decode, and `+1.73 GiB` freer RAM with `3/3` bit-exact greedy parity. See [`docs/surgical-v22-tuning-report.md`](docs/surgical-v22-tuning-report.md).
 
 ### What Surgical V2.1 Gold Adds
@@ -52,22 +53,22 @@ This project builds on outstanding open-source work from the DGX Spark and vLLM 
 
 Measured head-to-head against official `vllm/vllm-openai:qwen4` (`stock_gold`) at **`max_model_len = 1,048,576` (1M context)** on NVIDIA GB10 (`sm_121a`, 121.6 GiB Unified Memory):
 
-### Surgical V2.1 → V2.2 → V2.3 Golden Progression (`1× GB10`, `1,989 MHz` locked)
+### Surgical V2.1 → V2.2 → V2.3 → V2.31 Golden Progression (`1× GB10`, `1,989 MHz` locked)
 
 Measured with `spark-bench` (`--short-runs 5 --long-runs 3 --thinking off`, same-path remote E2E) and the full **180-case 4-suite R2 programmatic quality audit** (`bench/quality_runner.py --suite all`):
 
-| Metric | Stock vLLM (`k=8`) | Surgical V2.1 Gold (`k=8`) | Surgical V2.2 Golden (`k=8`) | **Surgical V2.3 Golden (`k=12`, Default)** |
-|---|---:|---:|---:|---:|
-| **`spark-bench` 50/50 Score (V2.2 = 100)** | — | `97.7` *(V2.1=100 → V2.2=102.4)* | **`100.0`** | `87.3` *(90.6 loopback)* |
-| **Single-User Short (`c=1`) Decode** | — | `64.02 tok/s` | **`68.22 tok/s`** (`+6.6%`) | `56.52 tok/s` *(60.65 loopback)* |
-| **Single-User Long (~8K, `c=1`) Decode** | — | `64.42 tok/s` | **`74.18 tok/s`** (`+15.2%`) | `44.84 tok/s` *(52.92 loopback)* |
-| **Multi-Agent (`c=4` / `c=8`) Aggregate** | — | `118.48 / 158.61 tok/s` | **`118.56 / 160.50 tok/s`** | `109.30 / 139.26 tok/s` |
-| **Min Available Unified RAM / Swap Growth** | `16.62 GiB / 1,210 MiB` | `22.58 GiB / 0.0 MiB` | **`24.31 GiB / 0.0 MiB`** | `23.49 GiB / 0.0 MiB` |
-| **R2 180-Case Programmatic Pass Rate** | `147/180 (81.67%)` | `146/180 (81.11%)` | `146/180 (81.11%)` *(bit-exact)* | **`154/180 (85.56%)`** (**`+4.44 pp`**, `p=0.0574`) |
-| **R2 Suite 1: Subagent & IFEval (`N=50`)** | `29/50 (58.0%)` | `28/50 (56.0%)` | `28/50 (56.0%)` | **`35/50 (70.0%)`** (**`+14.0 pp`**) |
-| **R2 Suite 3: Long Context 20K–164K (`N=45`)** | `43/45 (95.6%)` | `43/45 (95.6%)` | `43/45 (95.6%)` | **`44/45 (97.8%)`** |
-| **R2 180-Case Glitches / Output Tokens** | `5` / `41,407` | `4` / `41,280` | `4` / `41,280` | **`3` / `40,011` (`-3.1%`)** |
-| **R2 180-Case Cumulative Wall Time** | `2,295.3 s` | `1,231.8 s` | `~1,231.8 s` | **`1,306.0 s`** (`+6.0%` vs V2.2, **`1.76×`** vs Stock) |
+| Metric | Stock vLLM (`k=8`) | Surgical V2.1 Gold (`k=8`) | Surgical V2.2 Golden (`k=8`) | Surgical V2.3 (`k=12`) | **Surgical V2.31 Golden (`k=12`, Default)** |
+|---|---:|---:|---:|---:|---:|
+| **`spark-bench` 50/50 Score (V2.2 = 100)** | — | `97.7` | **`100.0`** | `87.3` *(90.6 loop)* | **`89.8`** (`+2.8%` vs V2.3) |
+| **Single-User Short (`c=1`) Decode** | — | `64.02 tok/s` | **`68.22 tok/s`** | `56.52 tok/s` | **`58.75 tok/s`** (`+3.9%` vs V2.3) |
+| **Single-User Long (~8K, `c=1`) Decode** | — | `64.42 tok/s` | **`74.18 tok/s`** | `44.84 tok/s` | **`54.50 tok/s`** (`+21.5%` vs V2.3) |
+| **Multi-Agent (`c=4` / `c=8`) Aggregate** | — | `118.48 / 158.61 tok/s` | **`118.56 / 160.50 tok/s`** | `109.30 / 139.26 tok/s` | **`110.49 / 141.95 tok/s`** |
+| **Min Available Unified RAM / Swap Growth** | `16.62 GiB / 1,210 MiB` | `22.58 GiB / 0.0 MiB` | **`24.31 GiB / 0.0 MiB`** | `23.49 GiB / 0.0 MiB` | **`23.84 GiB / 0.0 MiB`** |
+| **R2 180-Case Programmatic Pass Rate** | `147/180 (81.67%)` | `146/180 (81.11%)` | `146/180 (81.11%)` | **`154/180 (85.56%)`** | **`154/180 (85.56%)`** *(3/3 bit-exact)* |
+| **R2 Suite 1: Subagent & IFEval (`N=50`)** | `29/50 (58.0%)` | `28/50 (56.0%)` | `28/50 (56.0%)` | **`35/50 (70.0%)`** | **`35/50 (70.0%)`** (**`+14.0 pp`**) |
+| **R2 Suite 3: Long Context 20K–164K (`N=45`)** | `43/45 (95.6%)` | `43/45 (95.6%)` | `43/45 (95.6%)` | **`44/45 (97.8%)`** | **`44/45 (97.8%)`** |
+| **R2 180-Case Glitches / Output Tokens** | `5` / `41,407` | `4` / `41,280` | `4` / `41,280` | **`3` / `40,011`** | **`3` / `40,011` (`-3.1%`)** |
+| **R2 180-Case Cumulative Wall Time** | `2,295.3 s` | `1,231.8 s` | `~1,231.8 s` | `1,306.0 s` | **`≤1,306.0 s`** (**`1.76×+`** vs Stock) |
 
 ### Why Surgical V2.3 Looks Slower on Paper — and Why That's Our Goal
 
@@ -77,7 +78,8 @@ That trade-off is **intentional** — and follows the exact same **Quality-First
 
 1. **Better First-Try Accuracy Beats Faster Wrong Answers:** Activating 12 routed experts per token (`+50%` routed capacity) raises the full 180-case R2 pass rate from `81.11%` to **`85.56%`** (`+4.44 pp`, surpassing even official Stock vLLM), pushes **Suite 1 Subagent/IFEval constraints up `+14.0 pp`** (`1b_ifeval_constraints` `+26.7 pp`, `1c_batch_classify` `+20.0 pp`), and takes the 24-task coding/math/tool battery from `20/24` to **`24/24 (100%)`**. In real agentic workflows, avoiding a single failed tool call or constraint violation saves an entire retry round.
 2. **Shorter Thinking & Tighter Outputs Offset the Bandwidth Tax:** With richer expert capacity per step, the model hesitates and backtracks less. Mean output length dropped **`-19.0%`** on the 24-task reasoning battery — making V2.3 finish **`-7.4%` faster in real wall time** (`130.89 s` vs `141.34 s`) despite slower per-token decode. Across the full 180-case R2 suite, tighter outputs (`-3.1%` overall, `-7.4%` to `-9.9%` on daily/multimodal tasks) kept total wall time only **`+6.0%`** above V2.2 (`1.76×` faster than Stock vLLM).
-3. **Zero Lock-In Between Speed and Quality:** V2.2 (`k=8`) and V2.3 (`k=12`) run on the exact same container image. Keep `NUM_EXPERTS_PER_TOK=12` (default) for daily coding, reasoning, and agent orchestration; pass `NUM_EXPERTS_PER_TOK=8` whenever you want peak raw tok/s.
+3. **Zero Lock-In Between Speed and Quality:** V2.2 (`k=8`) and V2.3/V2.31 (`k=12`) run on the same container stack. Keep `NUM_EXPERTS_PER_TOK=12` (default) for daily coding, reasoning, and agent orchestration; pass `NUM_EXPERTS_PER_TOK=8` whenever you want peak raw tok/s.
+4. **Why `Single-User Long (~8K)` Shows `-29%` to `-40%` While Real 20K–164K Long Context Only Drops `-4.1%`:** In `spark-bench`, `single_long` repeats a single synthetic code-review prompt (`HybridScheduler.step()` × 24 identical files, `--thinking off`). Under `k=12`, per-step verify latency (`ITL p50`) only rose `+14.2%` (`47.4 → 54.1 ms`), matching the expected MoE bandwidth cost; the larger tok/s drop came solely from a formatting shift on that one prompt that temporarily lowered DFlash2 draft acceptance (`~3.5 → ~2.4 tok/step`). On `prefix_cache` (also ~8K) V2.3 ran at `63.83 tok/s` (`-10.5%`), and across **all 45 real 20K–164K long-context tasks in R2 Suite 3**, V2.3 averaged **`72.42 tok/s` vs V2.2's `75.49 tok/s` (only `-4.1%`)** while achieving **`44/45 (97.8%)`** accuracy (`100%` across the 32K, 64K, and 128K/164K tiers).
 
 > **Baseline Calibration (`V2.1 Gold` vs `Stock` & `T2-1 ON`):**
 
@@ -126,12 +128,12 @@ Builds on `vllm/vllm-openai:qwen4`, applies the 10 patches (`0001..0011`), AOT-c
 git clone https://github.com/jeff-defuser/Qwen4-DGX-Spark-Surgical-V2.3-Golden.git
 cd Qwen4-DGX-Spark-Surgical-V2.3-Golden
 
-docker build -t qwen4-surgical-v2.2:golden .
+docker build -t qwen4-surgical-v2.31:golden .
 ```
 
-### 4. Launch Surgical V2.3 Golden
+### 4. Launch Surgical V2.31 Golden
 ```bash
-# Default V2.3 Golden config (k=12 plain, Full BF16 dense+lm_head, O1/T2-2/O6 sm_121a kernels, DFlash2 k=7 dynK + quantized draft body, X925 CPU pinning, 1M context)
+# Default V2.31 Golden config (k=12 plain, O1 W8A16 top_k=12 MAX_M=20, Full BF16 dense+lm_head, T2-2/O6 sm_121a kernels, DFlash2 k=7 dynK + quantized draft body, X925 CPU pinning, 1M context)
 MODELS_DIR="${HOME}/models" ./scripts/launch.sh
 
 # Optional: launch V2.2 Golden (k=8) for maximum raw throughput
@@ -165,13 +167,13 @@ curl -sS http://127.0.0.1:8000/v1/chat/completions \
 
 Every optimization can be independently toggled via environment variables for A/B testing:
 
-| Env Variable | V2.3 Golden Default | Purpose |
+| Env Variable | V2.31 Golden Default | Purpose |
 |---|---:|---|
-| `NUM_EXPERTS_PER_TOK` | `12` | **V2.3 Golden quality sweet spot (`k=12` plain):** passes `--hf-overrides '{"text_config":{"num_experts_per_tok": 12}}'`. Set `8` to revert to V2.2 stock `k=8` max-speed mode. |
+| `NUM_EXPERTS_PER_TOK` | `12` | **V2.3/V2.31 Golden quality sweet spot (`k=12` plain):** passes `--hf-overrides '{"text_config":{"num_experts_per_tok": 12}}'`. Set `8` to revert to V2.2 stock `k=8` max-speed mode. |
+| `QWEN4_O1_MOE_W8A16` / `QWEN4_O1_MAX_M` | `1` / `20` | **V2.31 native `sm_121a` W8A16 TensorCore decode MoE (`top_k=1..16`):** covers `c=1..4` DFlash2 speculative verify (`M=1..20`), eliminating V2.3's `k=8` fallback and saving `2.15–4.26 ms/step`. |
 | `CPUSET_CPUS` | `5-9,15-19` | **V2.2 X925 big-core pinning:** keeps `EngineCore` and `vllm-rs` off the 2.81 GHz Cortex-A725 cores. |
-| `DRAFT_QUANT_CONFIG` | `mlp/fc: nvfp4, attn: fp8` | **V2.2 DFlash2 body online quant (`0011`):** lossless target quality, `-1.45 ms/round` draft latency, `+1.73 GiB` freer RAM. |
+| `DRAFT_QUANT_CONFIG` | `mlp/fc: nvfp4, attn: fp8` | **V2.2 DFlash2 body online quant (`0011`):** verified faster than all-FP8 drafter at `k=12` (`100.9` vs `88.5 tok/s` code), `-1.45 ms/round` draft latency. |
 | `QWEN4_T21_HYBRID_DENSE` | `""` *(empty)* | **Golden Quality-First setting:** keeps dense layers & `lm_head` in native `BF16`. Set `lm_head,shared_expert,gdn,qsa` to enable `T2-1` max-speed mode (~95 tok/s, higher KL). |
-| `QWEN4_O1_MOE_W8A16` | `1` | Native `sm_121a` W8A16 TensorCore decode MoE kernel |
 | `QWEN4_T22_PREFILL_MOE` | `1` | Native `sm_121a` FP8 TC prefill MoE kernel (`min_m=2048`) |
 | `QWEN4_O6_DFLASH2_FAST` | `1` | Native `sm_121a` DFlash2 fused context KV append kernel |
 | `SPEC_MODE` | `dflash2` | `dflash2` \| `mtp` \| `none` |
@@ -231,7 +233,7 @@ uv run spark-bench single \
 .
 ├── Dockerfile                         # Pinned vllm/vllm-openai:qwen4 + AOT sm_121a build + self-checks
 ├── LICENSE & NOTICE                   # Apache-2.0 license + full commit-pinned upstream attributions
-├── patches/                           # 9 minimal surgical vLLM patches (0001..0010)
+├── patches/                           # 10 minimal surgical vLLM patches (0001..0011)
 ├── kernels/                           # 4 native sm_121a CUDA kernels + C11 O_DIRECT AIO + CuTeDSL cache
 ├── hooks/                             # qwen4_site_hooks.py & qwen4_odirect_loader.py
 ├── scripts/                           # launch.sh, stop.sh, gpu_lease.sh + benchmark/audit/asset-gen CLIs
@@ -251,6 +253,7 @@ uv run spark-bench single \
 ---
 
 ## Documentation
+- **Surgical V2.31 Bugfix & `O1` `top_k=1..16` Benchmark Report:** [`docs/surgical-v231-tuning-report.md`](docs/surgical-v231-tuning-report.md)
 - **Surgical V2.3 Golden Upgrade & 180-Case Benchmark Report:** [English (`docs/surgical-v23-upgrade-report.md`)](docs/surgical-v23-upgrade-report.md) | [简体中文 (`docs/surgical-v23-upgrade-report.zh-CN.md`)](docs/surgical-v23-upgrade-report.zh-CN.md)
 - **Surgical V2.2 Tuning Report (X925 Pinning & DFlash2 Body Quant):** [`docs/surgical-v22-tuning-report.md`](docs/surgical-v22-tuning-report.md)
 - **Production Operations & Client Setup:** [English (`docs/operations-guide.md`)](docs/operations-guide.md) | [简体中文 (`docs/operations-guide.zh-CN.md`)](docs/operations-guide.zh-CN.md)

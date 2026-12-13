@@ -193,17 +193,22 @@ class TestGPUInvariantsMSI(unittest.TestCase):
                 )
                 self.assertGreaterEqual(cos, 0.999, f"I8 cos={cos:.6f} < 0.999 at M={m} regime={regime}")
 
-        # CUDA Graph capture + replay check on O1
-        x_cg = torch.randn((4, 2048), dtype=torch.bfloat16, device=dev) * 0.25
-        ids_cg = torch.randint(0, 256, (4, 8), dtype=torch.int64, device=dev)
-        wts_cg = torch.full((4, 8), 0.125, dtype=torch.float32, device=dev)
-        eager = torch.ops.vllm.qwen4_o1_moe_w8a16(x_cg, w13_fp8, w13_scale, w2_fp8, w2_scale, ids_cg, wts_cg)
-        g_cap = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(g_cap):
-            cap_out = torch.ops.vllm.qwen4_o1_moe_w8a16(x_cg, w13_fp8, w13_scale, w2_fp8, w2_scale, ids_cg, wts_cg)
-        g_cap.replay()
-        torch.cuda.synchronize()
-        self.assertEqual(float((eager.float() - cap_out.float()).abs().max().item()), 0.0)
+        # CUDA Graph capture + replay check on O1 (both top_k=8 and V2.3/V2.31 top_k=12)
+        for cg_topk in (8, 12):
+            x_cg = torch.randn((8, 2048), dtype=torch.bfloat16, device=dev) * 0.25
+            ids_cg = torch.randint(0, 256, (8, cg_topk), dtype=torch.int64, device=dev)
+            wts_cg = torch.full((8, cg_topk), 1.0 / cg_topk, dtype=torch.float32, device=dev)
+            eager = torch.ops.vllm.qwen4_o1_moe_w8a16(x_cg, w13_fp8, w13_scale, w2_fp8, w2_scale, ids_cg, wts_cg)
+            ref_cg = _ref_moe(x_cg, w13_fp8, w13_scale, w2_fp8, w2_scale, ids_cg, wts_cg)
+            rel_cg, cos_cg, _ = _metrics(eager, ref_cg)
+            self.assertLessEqual(rel_cg, 0.02, f"I8 O1 top_k={cg_topk} rel_rms={rel_cg}")
+            self.assertGreaterEqual(cos_cg, 0.999, f"I8 O1 top_k={cg_topk} cos={cos_cg}")
+            g_cap = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(g_cap):
+                cap_out = torch.ops.vllm.qwen4_o1_moe_w8a16(x_cg, w13_fp8, w13_scale, w2_fp8, w2_scale, ids_cg, wts_cg)
+            g_cap.replay()
+            torch.cuda.synchronize()
+            self.assertEqual(float((eager.float() - cap_out.float()).abs().max().item()), 0.0)
 
     # -----------------------------------------------------------------------
     # I9: Hybrid Dense (O2) & lm_head Regime-Split + Extreme Dynamic Ranges
@@ -1176,43 +1181,44 @@ def _run_i12_bounds_fuzz(testcase: unittest.TestCase | None = None) -> None:
     w13_fp8, w13_scale, w2_fp8, w2_scale = _make_moe_weights(E=E, device=dev, seed=1212)
     t22_scratch: dict[str, torch.Tensor] = {}
 
-    for m in (1, 2, 4, 8, 64, 255, 256, 300):
-        x = (torch.randn((m, 2048), dtype=torch.float32, device=dev) * 0.25).to(torch.bfloat16)
-        topk_ids = torch.randint(0, E, (m, 8), dtype=torch.int64, device=dev)
-        # Mix negative & OOB sentinels across rows and slots
-        bad_vals = [-1, -100, E, E + 7]
-        for idx, bv in enumerate(bad_vals):
-            topk_ids[idx % m, idx % 8] = bv
-        if m >= 2:
-            topk_ids[-1, :] = -1
-        topk_weights = torch.full((m, 8), 0.125, dtype=torch.float32, device=dev)
+    for top_k in (8, 12, 16):
+        for m in (1, 2, 4, 8, 64, 255, 256, 300):
+            x = (torch.randn((m, 2048), dtype=torch.float32, device=dev) * 0.25).to(torch.bfloat16)
+            topk_ids = torch.randint(0, E, (m, top_k), dtype=torch.int64, device=dev)
+            # Mix negative & OOB sentinels across rows and slots
+            bad_vals = [-1, -100, E, E + 7]
+            for idx, bv in enumerate(bad_vals):
+                topk_ids[idx % m, idx % top_k] = bv
+            if m >= 2:
+                topk_ids[-1, :] = -1
+            topk_weights = torch.full((m, top_k), 1.0 / top_k, dtype=torch.float32, device=dev)
 
-        if m <= 255:
-            got = o1.run_moe_w8a16_sm121(x, w13_fp8, w13_scale, w2_fp8, w2_scale, topk_ids, topk_weights)
-        else:
-            got = t22.run_moe_fp8_prefill_sm121(
-                x, w13_fp8, w13_scale, w2_fp8, w2_scale, topk_ids, topk_weights, scratch=t22_scratch
-            )
-        torch.cuda.synchronize()
-        assert torch.isfinite(got).all(), f"I12 NaN/Inf at M={m}"
+            if m <= 255:
+                got = o1.run_moe_w8a16_sm121(x, w13_fp8, w13_scale, w2_fp8, w2_scale, topk_ids, topk_weights)
+            else:
+                got = t22.run_moe_fp8_prefill_sm121(
+                    x, w13_fp8, w13_scale, w2_fp8, w2_scale, topk_ids, topk_weights, scratch=t22_scratch
+                )
+            torch.cuda.synchronize()
+            assert torch.isfinite(got).all(), f"I12 NaN/Inf at M={m}, top_k={top_k}"
 
-        # Valid rows / clean version comparison
-        clean_weights = torch.where((topk_ids >= 0) & (topk_ids < E), topk_weights, torch.zeros_like(topk_weights))
-        clean_ids = torch.where((topk_ids >= 0) & (topk_ids < E), topk_ids, torch.zeros_like(topk_ids))
-        if m <= 255:
-            got_clean = o1.run_moe_w8a16_sm121(x, w13_fp8, w13_scale, w2_fp8, w2_scale, clean_ids, clean_weights)
-        else:
-            got_clean = t22.run_moe_fp8_prefill_sm121(
-                x, w13_fp8, w13_scale, w2_fp8, w2_scale, clean_ids, clean_weights, scratch=t22_scratch
-            )
-        torch.cuda.synchronize()
-        if m >= 2:
-            assert float(got[-1].abs().max().item()) == 0.0, f"I12 all-invalid row non-zero at M={m}"
-        _, cos, _ = _metrics(got, got_clean)
-        if testcase is not None:
-            testcase.assertGreaterEqual(cos, 0.999, f"I12 valid-vs-sentinel cos={cos} at M={m}")
-        else:
-            assert cos >= 0.999, f"I12 valid-vs-sentinel cos={cos} at M={m}"
+            # Valid rows / clean version comparison
+            clean_weights = torch.where((topk_ids >= 0) & (topk_ids < E), topk_weights, torch.zeros_like(topk_weights))
+            clean_ids = torch.where((topk_ids >= 0) & (topk_ids < E), topk_ids, torch.zeros_like(topk_ids))
+            if m <= 255:
+                got_clean = o1.run_moe_w8a16_sm121(x, w13_fp8, w13_scale, w2_fp8, w2_scale, clean_ids, clean_weights)
+            else:
+                got_clean = t22.run_moe_fp8_prefill_sm121(
+                    x, w13_fp8, w13_scale, w2_fp8, w2_scale, clean_ids, clean_weights, scratch=t22_scratch
+                )
+            torch.cuda.synchronize()
+            if m >= 2:
+                assert float(got[-1].abs().max().item()) == 0.0, f"I12 all-invalid row non-zero at M={m}, top_k={top_k}"
+            _, cos, _ = _metrics(got, got_clean)
+            if testcase is not None:
+                testcase.assertGreaterEqual(cos, 0.999, f"I12 valid-vs-sentinel cos={cos} at M={m}, top_k={top_k}")
+            else:
+                assert cos >= 0.999, f"I12 valid-vs-sentinel cos={cos} at M={m}, top_k={top_k}"
 
 
 if __name__ == "__main__":

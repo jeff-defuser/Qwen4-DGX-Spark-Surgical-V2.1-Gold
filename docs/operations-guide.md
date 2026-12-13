@@ -1,9 +1,9 @@
-# Qwen4-35B-A3B-FP8 — Surgical V2.3 Golden Operations & Deployment Guide
+# Qwen4-35B-A3B-FP8 — Surgical V2.31 Golden Operations & Deployment Guide
 
 <p><strong>English</strong> | <a href="operations-guide.zh-CN.md">简体中文</a> | <a href="../README.md">← Back to README</a></p>
 
-**Release:** `Surgical V2.3 Golden` *(builds on V2.1 `knob_c` + V2.2 X925 pinning & DFlash2 body quant)*  
-**Docker Image Tag:** `qwen4-surgical-v2.2:golden`  
+**Release:** `Surgical V2.31 Golden` *(builds on V2.1 `knob_c` + V2.2 X925 pinning & DFlash2 body quant + V2.3 `k=12` + V2.31 `O1` `top_k=1..16` `MAX_M=20`)*  
+**Docker Image Tag:** `qwen4-surgical-v2.31:golden`  
 **Target Hardware:** 1× NVIDIA DGX Spark (GB10 `sm_121a`, 121.6 GiB Unified Memory — ASUS Ascent GX10, MSI EdgeXpert, NVIDIA DGX Spark FE)  
 **Audit Evidence:** [`surgical-v23-upgrade-report.md`](surgical-v23-upgrade-report.md) | [`surgical-v22-tuning-report.md`](surgical-v22-tuning-report.md) | [`quality-audit-report.md`](quality-audit-report.md)
 
@@ -77,11 +77,11 @@ ExecStart=/usr/bin/docker run --rm --name qwen4-35b-fp8 \
   -e QWEN4_PLE_AIO=1 -e QWEN4_PLE_AIO_ASYNC=1 -e QWEN4_PLE_AIO_ASYNC_MIN_TOKENS=257 \
   -e QWEN4_PLE_AIO_THREADS=4 -e QWEN4_PLE_AIO_QD=64 -e QWEN4_ODIRECT_LOAD=1 \
   -e QWEN4_CUTEDSL_DISK_CACHE=1 \
-  -e QWEN4_O1_MOE_W8A16=1 -e QWEN4_O1_MAX_M=1 \
+  -e QWEN4_O1_MOE_W8A16=1 -e QWEN4_O1_MAX_M=20 \
   -e QWEN4_T22_PREFILL_MOE=1 -e QWEN4_T22_MIN_M=2048 -e QWEN4_T22_BM_MODE=0 \
   -e QWEN4_T21_HYBRID_DENSE= -e QWEN4_O2_DENSE_TC=1 \
   -e QWEN4_O6_DFLASH2_FAST=1 -e QWEN4_O6_CONV_EDGE=0 \
-  qwen4-surgical-v2.2:golden /model \
+  qwen4-surgical-v2.31:golden /model \
   --served-model-name Qwen4-35B-A3B Qwen4-35B-A3B-FP8 Qwen/Qwen4-35B-A3B-FP8 \
   --host 127.0.0.1 --port 8000 --trust-remote-code \
   --hf-overrides '{"text_config":{"num_experts_per_tok": 12}}' \

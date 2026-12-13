@@ -60,8 +60,10 @@ assert (12288, 2048) in QWEN4_EXP_SM121_GEMM_PLANS, "GDN QKVZ SM121 skinny GEMM 
 assert issubclass(Qwen4ExpModel, EagleModelMixin), "Qwen4ExpModel must inherit EagleModelMixin"; \
 assert supports_eagle3(Qwen4ExpForCausalLM), "Qwen4ExpForCausalLM must support eagle3"; \
 assert supports_eagle3(Qwen4ExpForConditionalGeneration), "Qwen4ExpForConditionalGeneration must support eagle3"; \
+from vllm.config.speculative import SpeculativeConfig; \
 assert "draft_lm_head_quantization" in DFlashSpeculatorConfig.supported_options, "DFlashSpeculatorConfig missing draft_lm_head_quantization"; \
 assert "draft_lm_head_quantization" in DFlash2SpeculatorConfig.supported_options, "DFlash2SpeculatorConfig missing draft_lm_head_quantization"; \
+assert "quantization_config" in SpeculativeConfig.__dataclass_fields__, "SpeculativeConfig missing quantization_config (patch 0011)"; \
 qwen4_site_hooks._register_t21_custom_ops(); \
 qwen4_site_hooks._register_o1_custom_ops(); \
 \

@@ -1,4 +1,4 @@
-# Qwen4 DGX Spark Surgical V2.3 Golden
+# Qwen4 DGX Spark Surgical V2.31 Golden
 
 <p align="center">
   <a href="README.md">English</a> | <strong>简体中文</strong>
@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
-  <img src="https://img.shields.io/badge/Version-Surgical%20V2.3%20Golden-goldenrod.svg" alt="Version: Surgical V2.3 Golden">
+  <img src="https://img.shields.io/badge/Version-Surgical%20V2.31%20Golden-goldenrod.svg" alt="Version: Surgical V2.31 Golden">
   <img src="https://img.shields.io/badge/Hardware-NVIDIA%20DGX%20Spark%20(GB10%20sm__121a)-76B900.svg" alt="Hardware: NVIDIA DGX Spark GB10">
   <img src="https://img.shields.io/badge/Model-Qwen4--35B--A3B--FP8-purple.svg" alt="Model: Qwen4-35B-A3B-FP8">
   <img src="https://img.shields.io/badge/Context-1M%20Tokens%20(3.78x%20KV)-orange.svg" alt="Context: 1M Tokens">
@@ -29,8 +29,9 @@
 - **[`namastex888`](https://github.com/sgl-project/sglang/issues/57122)（`sgl-project/sglang#57122`、PR `#57197`、`r/Qwen_AI`）与 Ebing & Glavaš（*"Watch Your Norms"*，EMNLP 2026，`arXiv:2612.13386`）** — **Surgical V2.3 Golden** 的核心创意来源：`namastex888` 基于 Ebing & Glavaš 的路由器范数论文，率先在 `Qwen4-35B-A3B` 上提出并实践了测试期 MoE Top-K 扩容（`num_experts_per_tok`）思路。本仓库 V2.3 针对 GB10 273 GB/s 统一内存与 DFlash2 进行了受控 A/B 验证，并选定 `k=12` plain 作为 GB10 最优甜点。
 - **[`Djordje-Stojanovic/dgx-spark-inferencetune`](https://github.com/Djordje-Stojanovic/dgx-spark-inferencetune)** — **Surgical V2.2 Golden** 中 Cortex-X925 大核绑核（`--cpuset-cpus="5-9,15-19"`）与 DFlash2 草稿模型本体在线量化（`patches/0011-dflash2-draft-quantization-config.patch`）的灵感来源。
 
-### Surgical V2.2 与 V2.3 Golden 新增特性
-- **Surgical V2.3 Golden（当前默认 — `NUM_EXPERTS_PER_TOK=12`）：** 通过 vLLM 原生 `--hf-overrides` 进行测试期 MoE Top-K 扩容（`k=8 -> 12` plain，零代码补丁、零重新构建镜像）。全量 **180 题四套件 R2 质量审计**总通过率从 `146/180 (81.11%)` 跃升至 **`154/180 (85.56%)`**（`+4.44 pp`，`+11/-3`，McNemar `p=0.0574`），其中 **Suite 1 子代理与结构化任务大涨 `+14.0 pp`**（`1b_ifeval_constraints` `+26.7 pp`、`1c_batch_classify` `+20.0 pp`），**Suite 3 长上下文达 `97.8%`**；180 题累计耗时仅比 V2.2 增加 `+6.0%`（仍比官方 Stock vLLM 快 `1.76×`）。详见 [`docs/surgical-v23-upgrade-report.zh-CN.md`](docs/surgical-v23-upgrade-report.zh-CN.md)。
+### Surgical V2.2、V2.3 与 V2.31 Golden 新增特性
+- **Surgical V2.31 Golden（当前默认 — `qwen4-surgical-v2.31:golden`，`QWEN4_O1_MAX_M=20`）：** 修复 `O1`（`kernels/moe_w8a16_sm121.cu`）在 `k=12` 下因写死 `kTopK=8` 而静默回退到 Triton 的 Bug，将 `O1` 原生 `sm_121a` W8A16 TensorCore MoE 扩展至动态 `top_k = 1..16`（`k=8` 100% 比特级一致，`k=12` 下 `M=1..20` 单步比 Triton 快 `2.15–4.26 ms`），并将 `QWEN4_O1_MAX_M` 从 `1` 提升至 `20`（完整覆盖 `c=1..4` DFlash2 验证步）。在保持与 V2.3 **`3/3` 贪心 SHA-256 比特级一致**的前提下，`spark-bench` 综合得分追回 **`+2.8%`**（单用户 **`+4.2%`**、8K 解码 **`+21.5%`**、长散文 `prose` **`+27.7%`**）；同时通过实机 A/B 验证确认 V2.2 的 `nvfp4_weight_only` MLP/fc + `fp8_per_block` 注意力草稿量化在 `k=12` 下优于全 `fp8_per_block` 草稿方案（代码生成 `100.88` vs `88.48 tok/s`，思考推理 `97.15` vs `93.37 tok/s`）。
+- **Surgical V2.3 Golden（`NUM_EXPERTS_PER_TOK=12`）：** 通过 vLLM 原生 `--hf-overrides` 进行测试期 MoE Top-K 扩容（`k=8 -> 12` plain）。全量 **180 题四套件 R2 质量审计**总通过率从 `146/180 (81.11%)` 跃升至 **`154/180 (85.56%)`**（`+4.44 pp`，`+11/-3`，McNemar `p=0.0574`），其中 **Suite 1 子代理与结构化任务大涨 `+14.0 pp`**（`1b_ifeval_constraints` `+26.7 pp`、`1c_batch_classify` `+20.0 pp`），**Suite 3 长上下文达 `97.8%`**；180 题累计耗时仅比 V2.2 增加 `+6.0%`（仍比官方 Stock vLLM 快 `1.76×`）。详见 [`docs/surgical-v23-upgrade-report.zh-CN.md`](docs/surgical-v23-upgrade-report.zh-CN.md)。
 - **Surgical V2.2 Golden（`qwen4-surgical-v2.2:golden`，`0011` 补丁）：** 将容器线程绑定至 GB10 的 10 颗 3.90 GHz Cortex-X925 性能核（`--cpuset-cpus="5-9,15-19"`），并对 5 层 DFlash2 草稿模型本体做目标无损在线量化（`mlp/fc -> nvfp4_weight_only`，`self_attn -> fp8_per_block`），带来短文本 `+6.6%`、8K 解码 `+15.2%` 提速与 `+1.73 GiB` 额外可用内存，且保持 `3/3` 贪心 SHA-256 比特级一致。详见 [`docs/surgical-v22-tuning-report.md`](docs/surgical-v22-tuning-report.md)。
 
 ### Surgical V2.1 Gold 的核心增量
@@ -52,22 +53,22 @@
 
 在 NVIDIA GB10（`sm_121a`，121.6 GiB 统一内存）上，以 **`max_model_len = 1,048,576`（1M 上下文）** 与官方 `vllm/vllm-openai:qwen4`（`stock_gold`）同台实测：
 
-### Surgical V2.1 → V2.2 → V2.3 Golden 演进实测（`1× GB10`，锁定 `1,989 MHz`）
+### Surgical V2.1 → V2.2 → V2.3 → V2.31 Golden 演进实测（`1× GB10`，锁定 `1,989 MHz`）
 
 基于 `spark-bench`（`--short-runs 5 --long-runs 3 --thinking off`，同路径远程 E2E）与全量 **180 题四套件 R2 自动质量审计**（`bench/quality_runner.py --suite all`）：
 
-| 关键指标 | 官方 Stock vLLM (`k=8`) | Surgical V2.1 Gold (`k=8`) | Surgical V2.2 Golden (`k=8`) | **Surgical V2.3 Golden (`k=12`，当前默认)** |
-|---|---:|---:|---:|---:|
-| **`spark-bench` 50/50 速度得分（V2.2 = 100）** | — | `97.7` *(V2.1=100 → V2.2=102.4)* | **`100.0`** | `87.3` *(loopback 90.6)* |
-| **单用户短文本 (`c=1`) 解码速度** | — | `64.02 tok/s` | **`68.22 tok/s`** (`+6.6%`) | `56.52 tok/s` *(loopback 60.65)* |
-| **单用户长文本 (~8K, `c=1`) 解码速度** | — | `64.42 tok/s` | **`74.18 tok/s`** (`+15.2%`) | `44.84 tok/s` *(loopback 52.92)* |
-| **多智能体并发 (`c=4` / `c=8`) 聚合吞吐** | — | `118.48 / 158.61 tok/s` | **`118.56 / 160.50 tok/s`** | `109.30 / 139.26 tok/s` |
-| **高负载最低可用内存 / Swap 增长** | `16.62 GiB / 1,210 MiB` | `22.58 GiB / 0.0 MiB` | **`24.31 GiB / 0.0 MiB`** | `23.49 GiB / 0.0 MiB` |
-| **R2 180 题程序自动评测总通过率** | `147/180 (81.67%)` | `146/180 (81.11%)` | `146/180 (81.11%)` *(目标比特级一致)* | **`154/180 (85.56%)`** (**`+4.44 pp`**, `p=0.0574`) |
-| **R2 Suite 1：子代理与强约束 (`N=50`)** | `29/50 (58.0%)` | `28/50 (56.0%)` | `28/50 (56.0%)` | **`35/50 (70.0%)`** (**`+14.0 pp`**) |
-| **R2 Suite 3：长上下文 20K–164K (`N=45`)** | `43/45 (95.6%)` | `43/45 (95.6%)` | `43/45 (95.6%)` | **`44/45 (97.8%)`** |
-| **R2 180 题 Glitch 数 / 总输出 Tokens** | `5` / `41,407` | `4` / `41,280` | `4` / `41,280` | **`3` / `40,011` (`-3.1%`)** |
-| **R2 180 题真实累计请求耗时** | `2,295.3 s` | `1,231.8 s` | `~1,231.8 s` | **`1,306.0 s`**（较 V2.2 `+6.0%`，较 Stock 快 **`1.76×`**） |
+| 关键指标 | 官方 Stock vLLM (`k=8`) | Surgical V2.1 Gold (`k=8`) | Surgical V2.2 Golden (`k=8`) | Surgical V2.3 (`k=12`) | **Surgical V2.31 Golden (`k=12`，当前默认)** |
+|---|---:|---:|---:|---:|---:|
+| **`spark-bench` 50/50 速度得分（V2.2 = 100）** | — | `97.7` | **`100.0`** | `87.3` *(loop 90.6)* | **`89.8`**（较 V2.3 `+2.8%`） |
+| **单用户短文本 (`c=1`) 解码速度** | — | `64.02 tok/s` | **`68.22 tok/s`** | `56.52 tok/s` | **`58.75 tok/s`**（较 V2.3 `+3.9%`） |
+| **单用户长文本 (~8K, `c=1`) 解码速度** | — | `64.42 tok/s` | **`74.18 tok/s`** | `44.84 tok/s` | **`54.50 tok/s`**（较 V2.3 `+21.5%`） |
+| **多智能体并发 (`c=4` / `c=8`) 聚合吞吐** | — | `118.48 / 158.61 tok/s` | **`118.56 / 160.50 tok/s`** | `109.30 / 139.26 tok/s` | **`110.49 / 141.95 tok/s`** |
+| **高负载最低可用内存 / Swap 增长** | `16.62 GiB / 1,210 MiB` | `22.58 GiB / 0.0 MiB` | **`24.31 GiB / 0.0 MiB`** | `23.49 GiB / 0.0 MiB` | **`23.84 GiB / 0.0 MiB`** |
+| **R2 180 题程序自动评测总通过率** | `147/180 (81.67%)` | `146/180 (81.11%)` | `146/180 (81.11%)` | **`154/180 (85.56%)`** | **`154/180 (85.56%)`** *(3/3 比特级一致)* |
+| **R2 Suite 1：子代理与强约束 (`N=50`)** | `29/50 (58.0%)` | `28/50 (56.0%)` | `28/50 (56.0%)` | **`35/50 (70.0%)`** | **`35/50 (70.0%)`** (**`+14.0 pp`**) |
+| **R2 Suite 3：长上下文 20K–164K (`N=45`)** | `43/45 (95.6%)` | `43/45 (95.6%)` | `43/45 (95.6%)` | **`44/45 (97.8%)`** | **`44/45 (97.8%)`** |
+| **R2 180 题 Glitch 数 / 总输出 Tokens** | `5` / `41,407` | `4` / `41,280` | `4` / `41,280` | **`3` / `40,011`** | **`3` / `40,011` (`-3.1%`)** |
+| **R2 180 题真实累计请求耗时** | `2,295.3 s` | `1,231.8 s` | `~1,231.8 s` | `1,306.0 s` | **`≤1,306.0 s`**（较 Stock 快 **`1.76×+`**） |
 
 ### 为什么 Surgical V2.3 纸面速度「全面变慢」，但这恰恰是我们的目标
 
@@ -77,7 +78,8 @@
 
 1. **一次做对，远胜于更快地答错：** 每个 token 激活 12 个路由专家（路由容量 `+50%`）后，全量 180 题 R2 自动评测总通过率从 `81.11%` 跃升至 **`85.56%`**（`+4.44 pp`，反超官方 Stock vLLM），**Suite 1 子代理与强约束任务大涨 `+14.0 pp`**（`1b_ifeval_constraints` `+26.7 pp`、`1c_batch_classify` `+20.0 pp`），24 题编码/数学/工具评测集从 `20/24` 提升至 **`24/24 (100%)`**。在真实 Agent 工作流里，少一次格式出错或返工重试，节省的墙钟时间远超每 token 几毫秒的带宽开销。
 2. **思考更短、输出更凝练，抵消了大部分带宽税：** 单步表征更充分后，模型在推理中的犹豫与绕路明显减少。24 题思考推理集中，平均输出 token 缩短 **`-19.0%`**，端到端总耗时反比 V2.2 **快 `-7.4%`**（`130.89 s` vs `141.34 s`）；全量 180 题 R2 审计中，日常与多模态输出缩短 `-7.4%` 至 `-9.9%`，真实累计耗时仅比 V2.2 多 **`+6.0%`**（仍比官方 Stock vLLM 快 **`1.76×`**）。
-3. **速度与质量随时一键切换、零锁定：** V2.2 (`k=8`) 与 V2.3 (`k=12`) 共用同一个 Docker 镜像。日常编码、深度推理与 Agent 调度保持默认 `NUM_EXPERTS_PER_TOK=12`；如需纯吞吐压测或大批量非思考生成，传入 `NUM_EXPERTS_PER_TOK=8` 即可无缝切回 V2.2。
+3. **速度与质量随时一键切换、零锁定：** V2.2 (`k=8`) 与 V2.3/V2.31 (`k=12`) 共用同一套容器栈。日常编码、深度推理与 Agent 调度保持默认 `NUM_EXPERTS_PER_TOK=12`；如需纯吞吐压测或大批量非思考生成，传入 `NUM_EXPERTS_PER_TOK=8` 即可无缝切回 V2.2。
+4. **为什么 `spark-bench` 的 8K 单题显示「慢了 40%」，而真实 20K–164K 长文本仅慢 `4.1%`：** `spark-bench` 中的 `single_long` 仅由同一道重复 24 份相同代码的合成题目（`HybridScheduler.step()`，`--thinking off`）组成。实测原始数据显示，V2.3 在该题上的单步验证延迟（`ITL p50`）仅从 `47.4 ms` 增至 `54.1 ms`（`+14.2%`，完全符合专家带宽比例），表观字速下降只是因为 `k=12` 在这一道题上改变了排版结构，使 DFlash2 草稿接受长度从 `~3.5` 降到了 `~2.4 tok/step`。在同样 ~8K 长度的 `prefix_cache` 测试中，V2.3 达到 `63.83 tok/s`（仅 `-10.5%`）；而在更有代表性的 **R2 Suite 3 全量 45 道 20K–164K 超长上下文评测**中，V2.3 平均解码速度为 **`72.42 tok/s`**（对比 V2.2 的 **`75.49 tok/s`，实际仅慢 `4.1%`**），且通过率升至 **`44/45 (97.8%)`**（32K、64K、128K/164K 三档均为 `100%`）。
 
 > **V2.1 质量基线校准对比（`V2.1 Gold` vs `Stock` 与 `T2-1 开`）：**
 
@@ -126,12 +128,12 @@ huggingface-cli download RadixArk/Qwen4-35B-A3B-Dflash2 \
 git clone https://github.com/jeff-defuser/Qwen4-DGX-Spark-Surgical-V2.3-Golden.git
 cd Qwen4-DGX-Spark-Surgical-V2.3-Golden
 
-docker build -t qwen4-surgical-v2.2:golden .
+docker build -t qwen4-surgical-v2.31:golden .
 ```
 
-### 4. 启动 Surgical V2.3 Golden
+### 4. 启动 Surgical V2.31 Golden
 ```bash
-# 默认 V2.3 Golden 配置（k=12 plain、全 BF16 dense+lm_head、O1/T2-2/O6 原生算子、DFlash2 k=7 动态 K + 草稿本体量化、X925 大核绑核、1M 上下文）
+# 默认 V2.31 Golden 配置（k=12 plain、O1 W8A16 top_k=12 MAX_M=20、全 BF16 dense+lm_head、T2-2/O6 原生算子、DFlash2 k=7 动态 K + 草稿本体量化、X925 大核绑核、1M 上下文）
 MODELS_DIR="${HOME}/models" ./scripts/launch.sh
 
 # 可选：切换回 V2.2 Golden (k=8) 获取最高纯解码吞吐
@@ -165,13 +167,13 @@ curl -sS http://127.0.0.1:8000/v1/chat/completions \
 
 所有优化均支持通过环境变量独立开关，方便做 A/B 消融实验：
 
-| 环境变量 | V2.3 Golden 默认值 | 说明 |
+| 环境变量 | V2.31 Golden 默认值 | 说明 |
 |---|---:|---|
-| `NUM_EXPERTS_PER_TOK` | `12` | **V2.3 Golden 质量甜点（`k=12` plain）：** 自动传入 `--hf-overrides '{"text_config":{"num_experts_per_tok": 12}}'`。设为 `8` 可一键切回 V2.2 最高速度模式。 |
+| `NUM_EXPERTS_PER_TOK` | `12` | **V2.3/V2.31 Golden 质量甜点（`k=12` plain）：** 自动传入 `--hf-overrides '{"text_config":{"num_experts_per_tok": 12}}'`。设为 `8` 可一键切回 V2.2 最高速度模式。 |
+| `QWEN4_O1_MOE_W8A16` / `QWEN4_O1_MAX_M` | `1` / `20` | **V2.31 原生 `sm_121a` W8A16 TensorCore 解码 MoE（`top_k=1..16`）：** 覆盖 `c=1..4` DFlash2 验证步（`M=1..20`），修复 V2.3 回退问题，单步省 `2.15–4.26 ms`。 |
 | `CPUSET_CPUS` | `5-9,15-19` | **V2.2 X925 大核绑核：** 避免 Linux EAS 将 `EngineCore` 与 `vllm-rs` 调度到 2.81 GHz Cortex-A725 小核。 |
-| `DRAFT_QUANT_CONFIG` | `mlp/fc: nvfp4, attn: fp8` | **V2.2 DFlash2 草稿本体在线量化（`0011`）：** 目标质量 100% 无损，单步草稿耗时 `-1.45 ms`，释放 `+1.73 GiB` 内存。 |
+| `DRAFT_QUANT_CONFIG` | `mlp/fc: nvfp4, attn: fp8` | **V2.2 DFlash2 草稿本体在线量化（`0011`）：** 经 V2.31 实测在 `k=12` 下显著快于全 `fp8_per_block` 草稿方案（代码 `100.9` vs `88.5 tok/s`），单步草稿耗时 `-1.45 ms`。 |
 | `QWEN4_T21_HYBRID_DENSE` | `""` *（空）* | **Golden 质量优先核心开关：** 稠密层与 `lm_head` 全量保持原生 `BF16`。如需极致速度（~95 tok/s，KL 略升），可设为 `lm_head,shared_expert,gdn,qsa`。 |
-| `QWEN4_O1_MOE_W8A16` | `1` | 原生 `sm_121a` W8A16 TensorCore 解码 MoE 算子 |
 | `QWEN4_T22_PREFILL_MOE` | `1` | 原生 `sm_121a` FP8 TC Prefill MoE 算子（`min_m=2048`） |
 | `QWEN4_O6_DFLASH2_FAST` | `1` | 原生 `sm_121a` DFlash2 融合上下文 KV 追加算子 |
 | `SPEC_MODE` | `dflash2` | 推测解码模式：`dflash2` \| `mtp` \| `none` |
@@ -231,7 +233,7 @@ uv run spark-bench single \
 .
 ├── Dockerfile                         # 基于 vllm/vllm-openai:qwen4 的 sm_121a AOT 构建与自检
 ├── LICENSE & NOTICE                   # Apache-2.0 许可证及完整的固定 Commit 上游致谢清单
-├── patches/                           # 9 个精简的外科手术 vLLM 补丁 (0001..0010)
+├── patches/                           # 10 个精简的外科手术 vLLM 补丁 (0001..0011)
 ├── kernels/                           # 4 个原生 sm_121a CUDA 算子 + C11 O_DIRECT AIO + CuTeDSL 缓存
 ├── hooks/                             # qwen4_site_hooks.py 与 qwen4_odirect_loader.py
 ├── scripts/                           # launch.sh, stop.sh, gpu_lease.sh 及评测/审计/素材生成脚本
@@ -251,6 +253,7 @@ uv run spark-bench single \
 ---
 
 ## 完整文档索引
+- **Surgical V2.31 缺陷修复与 `O1` `top_k=1..16` 实测报告：** [`docs/surgical-v231-tuning-report.md`](docs/surgical-v231-tuning-report.md)
 - **Surgical V2.3 Golden 升级与 180 题全量评测报告：** [English (`docs/surgical-v23-upgrade-report.md`)](docs/surgical-v23-upgrade-report.md) | [简体中文 (`docs/surgical-v23-upgrade-report.zh-CN.md`)](docs/surgical-v23-upgrade-report.zh-CN.md)
 - **Surgical V2.2 调优报告（X925 绑核与 DFlash2 草稿量化）：** [`docs/surgical-v22-tuning-report.md`](docs/surgical-v22-tuning-report.md)
 - **生产部署、Systemd 与客户端接入指南：** [English (`docs/operations-guide.md`)](docs/operations-guide.md) | [简体中文 (`docs/operations-guide.zh-CN.md`)](docs/operations-guide.zh-CN.md)

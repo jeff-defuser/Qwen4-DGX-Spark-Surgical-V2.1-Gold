@@ -10,6 +10,7 @@ import torch
 
 NUM_EXPERTS = 256
 TOP_K = 8
+MAX_TOP_K = 16
 HIDDEN = 2048
 INTER = 512
 MAX_SMALL_M = 255
@@ -50,13 +51,13 @@ def init_static_scratch(device: torch.device | str = "cuda") -> dict[str, torch.
     dev_key = str(device)
     if _STATIC_SCRATCH.get("_device") == dev_key:
         return _STATIC_SCRATCH
-    max_pairs = MAX_SMALL_M * TOP_K
+    max_pairs = MAX_SMALL_M * MAX_TOP_K
     max_tiles = min(max_pairs, NUM_EXPERTS + (max_pairs // 8)) + 8
     _STATIC_SCRATCH.clear()
     _STATIC_SCRATCH.update({
         "_device": dev_key,  # type: ignore[dict-item]
         "w13_bf16": torch.empty((max_pairs, 2 * INTER), dtype=torch.bfloat16, device=device),
-        "down8_m1": torch.empty((TOP_K, HIDDEN), dtype=torch.bfloat16, device=device),
+        "down8_m1": torch.empty((MAX_TOP_K, HIDDEN), dtype=torch.bfloat16, device=device),
         "sorted_token_ids": torch.empty((max_pairs,), dtype=torch.int32, device=device),
         "sorted_weights": torch.empty((max_pairs,), dtype=torch.float32, device=device),
         "tile_expert_id": torch.empty((max_tiles,), dtype=torch.int32, device=device),

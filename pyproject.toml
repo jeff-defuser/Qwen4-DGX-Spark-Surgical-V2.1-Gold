@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "spark-llm-bench"
 version = "0.1.0"
-description = "Quality-First Qwen4-35B-A3B-FP8 Surgical V2.3 Golden benchmark, KL microscope, and formal proof harness for NVIDIA DGX Spark (GB10)"
+description = "Quality-First Qwen4-35B-A3B-FP8 Surgical V2.31 Golden benchmark, KL microscope, and formal proof harness for NVIDIA DGX Spark (GB10)"
 requires-python = ">=3.11"
 dependencies = [
     "httpx>=0.27.0",

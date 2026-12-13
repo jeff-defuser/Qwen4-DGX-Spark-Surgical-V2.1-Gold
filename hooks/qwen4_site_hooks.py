@@ -241,7 +241,8 @@ def _hook_moe_sm121(fp8_mod) -> None:
             w2_scale = getattr(layer, f"w2_{self.weight_scale_name}")
             scales_ok = w13_scale.shape == (256, 8, 16) and w2_scale.shape == (256, 16, 4)
 
-            if o1_enabled and scales_ok and 1 <= m <= o1_max_m:
+            top_k = int(topk_ids.shape[1]) if topk_ids.dim() == 2 else 0
+            if o1_enabled and scales_ok and 1 <= m <= o1_max_m and 1 <= top_k <= 16:
                 try:
                     out = torch.ops.vllm.qwen4_o1_moe_w8a16(
                         x,
@@ -256,7 +257,7 @@ def _hook_moe_sm121(fp8_mod) -> None:
                         _O1_LOGGED = True
                         print(
                             f"qwen4: O1 sm_121a W8A16 TC MoE active "
-                            f"(first M={m}, max_m={o1_max_m})",
+                            f"(first M={m}, top_k={top_k}, max_m={o1_max_m})",
                             flush=True,
                         )
                     return out

@@ -16,7 +16,7 @@ namespace {
 
 using namespace qwen4_ptx;
 
-constexpr int kTopK     = 8;
+constexpr int kMaxTopK  = 16;
 constexpr int kHidden   = 2048;
 constexpr int kMoeInter = 512;
 
@@ -241,29 +241,46 @@ __global__ void moe_w8a16_m1_silu_down_kernel(
     }
 }
 
-template <typename IdxT>
-__global__ void moe_m1_reduce8_kernel(
-    const __nv_bfloat16* __restrict__ down8,        // [8, 2048]
-    const IdxT* __restrict__ topk_ids,              // [8]
-    const float* __restrict__ topk_weights,         // [8]
+template <typename IdxT, int TOP_K_CONST>
+__global__ void moe_m1_reduce_kernel(
+    const __nv_bfloat16* __restrict__ down_m1,      // [top_k, 2048]
+    const IdxT* __restrict__ topk_ids,              // [top_k]
+    const float* __restrict__ topk_weights,         // [top_k]
     __nv_bfloat16* __restrict__ out_bf16,           // [2048]
-    int E)
+    int E,
+    int top_k)
 {
     const int d8 = threadIdx.x * 8; // 256 threads * 8 = 2048
     float acc[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
 
-    #pragma unroll
-    for (int k = 0; k < kTopK; ++k) {
-        const int64_t eid = static_cast<int64_t>(topk_ids[k]);
-        if (eid < 0 || eid >= E) continue;
-        const float w = topk_weights[k];
-        uint4 v = *reinterpret_cast<const uint4*>(&down8[static_cast<size_t>(k) * kHidden + d8]);
-        const __nv_bfloat162* b2 = reinterpret_cast<const __nv_bfloat162*>(&v);
+    if constexpr (TOP_K_CONST > 0) {
         #pragma unroll
-        for (int j = 0; j < 4; ++j) {
-            float2 f = __bfloat1622float2(b2[j]);
-            acc[2 * j]     = fmaf(f.x, w, acc[2 * j]);
-            acc[2 * j + 1] = fmaf(f.y, w, acc[2 * j + 1]);
+        for (int k = 0; k < TOP_K_CONST; ++k) {
+            const int64_t eid = static_cast<int64_t>(topk_ids[k]);
+            if (eid < 0 || eid >= E) continue;
+            const float w = topk_weights[k];
+            uint4 v = *reinterpret_cast<const uint4*>(&down_m1[static_cast<size_t>(k) * kHidden + d8]);
+            const __nv_bfloat162* b2 = reinterpret_cast<const __nv_bfloat162*>(&v);
+            #pragma unroll
+            for (int j = 0; j < 4; ++j) {
+                float2 f = __bfloat1622float2(b2[j]);
+                acc[2 * j]     = fmaf(f.x, w, acc[2 * j]);
+                acc[2 * j + 1] = fmaf(f.y, w, acc[2 * j + 1]);
+            }
+        }
+    } else {
+        for (int k = 0; k < top_k; ++k) {
+            const int64_t eid = static_cast<int64_t>(topk_ids[k]);
+            if (eid < 0 || eid >= E) continue;
+            const float w = topk_weights[k];
+            uint4 v = *reinterpret_cast<const uint4*>(&down_m1[static_cast<size_t>(k) * kHidden + d8]);
+            const __nv_bfloat162* b2 = reinterpret_cast<const __nv_bfloat162*>(&v);
+            #pragma unroll
+            for (int j = 0; j < 4; ++j) {
+                float2 f = __bfloat1622float2(b2[j]);
+                acc[2 * j]     = fmaf(f.x, w, acc[2 * j]);
+                acc[2 * j + 1] = fmaf(f.y, w, acc[2 * j + 1]);
+            }
         }
     }
 
@@ -344,7 +361,7 @@ __global__ void moe_group_small_m_kernel(
     }
 }
 
-template <int BM_MAX>
+template <int BM_MAX, int TOP_K_CONST>
 __global__ void moe_w8a16_w13_kernel(
     const __nv_bfloat16* __restrict__ X,
     const uint8_t* __restrict__ W13,
@@ -354,7 +371,8 @@ __global__ void moe_w8a16_w13_kernel(
     const int32_t* __restrict__ tile_m_start,
     const int32_t* __restrict__ tile_m_len,
     const int32_t* __restrict__ d_num_tiles,
-    __nv_bfloat16* __restrict__ w13_out)
+    __nv_bfloat16* __restrict__ w13_out,
+    int top_k)
 {
     const int tile_idx = blockIdx.x;
     if (tile_idx >= d_num_tiles[0]) return;
@@ -389,7 +407,15 @@ __global__ void moe_w8a16_w13_kernel(
     const uint64_t evict_pol = make_evict_first_policy();
 
     __shared__ int32_t s_tok[BM_MAX];
-    if (threadIdx.x < valid_m) s_tok[threadIdx.x] = sorted_token_ids[m_start + threadIdx.x] >> 3;
+    if (threadIdx.x < valid_m) {
+        const int32_t pair_id = sorted_token_ids[m_start + threadIdx.x];
+        if constexpr (TOP_K_CONST > 0) {
+            s_tok[threadIdx.x] = static_cast<int32_t>(
+                static_cast<uint32_t>(pair_id) / static_cast<uint32_t>(TOP_K_CONST));
+        } else {
+            s_tok[threadIdx.x] = pair_id / top_k;
+        }
+    }
     __syncthreads();
 
     __shared__ __align__(128) uint8_t smem_w[2][WARPS][16][128];
@@ -668,32 +694,50 @@ __global__ void moe_w8a16_silu_down_chunk_kernel(
     }
 }
 
-template <typename IdxT, int PAIR_STRIDE>
-__global__ void moe_small_m_reduce8_chunk_kernel(
-    const __nv_bfloat16* __restrict__ pair_out,     // [M * 8, 512]
-    const IdxT* __restrict__ topk_ids,              // [M, 8]
-    const float* __restrict__ topk_weights,         // [M, 8]
+template <typename IdxT, int PAIR_STRIDE, int TOP_K_CONST>
+__global__ void moe_small_m_reduce_chunk_kernel(
+    const __nv_bfloat16* __restrict__ pair_out,     // [M * top_k, PAIR_STRIDE]
+    const IdxT* __restrict__ topk_ids,              // [M, top_k]
+    const float* __restrict__ topk_weights,         // [M, top_k]
     __nv_bfloat16* __restrict__ out_bf16,           // [M, 2048]
     int n_base,
-    int E)
+    int E,
+    int top_k)
 {
     const int tok = blockIdx.x;
-    const int d8 = threadIdx.x * 8; // 64 threads * 8 = 512
+    const int d8 = threadIdx.x * 8; // 64 threads * 8 = 512 (or 256 * 8 = 2048)
     float acc[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
 
-    #pragma unroll
-    for (int k = 0; k < kTopK; ++k) {
-        const int p = tok * kTopK + k;
-        const int64_t eid = static_cast<int64_t>(topk_ids[p]);
-        if (eid < 0 || eid >= E) continue;
-        const float w = topk_weights[p];
-        uint4 v = *reinterpret_cast<const uint4*>(&pair_out[static_cast<size_t>(p) * PAIR_STRIDE + d8]);
-        const __nv_bfloat162* b2 = reinterpret_cast<const __nv_bfloat162*>(&v);
+    if constexpr (TOP_K_CONST > 0) {
         #pragma unroll
-        for (int j = 0; j < 4; ++j) {
-            float2 f = __bfloat1622float2(b2[j]);
-            acc[2 * j]     = fmaf(f.x, w, acc[2 * j]);
-            acc[2 * j + 1] = fmaf(f.y, w, acc[2 * j + 1]);
+        for (int k = 0; k < TOP_K_CONST; ++k) {
+            const int p = tok * TOP_K_CONST + k;
+            const int64_t eid = static_cast<int64_t>(topk_ids[p]);
+            if (eid < 0 || eid >= E) continue;
+            const float w = topk_weights[p];
+            uint4 v = *reinterpret_cast<const uint4*>(&pair_out[static_cast<size_t>(p) * PAIR_STRIDE + d8]);
+            const __nv_bfloat162* b2 = reinterpret_cast<const __nv_bfloat162*>(&v);
+            #pragma unroll
+            for (int j = 0; j < 4; ++j) {
+                float2 f = __bfloat1622float2(b2[j]);
+                acc[2 * j]     = fmaf(f.x, w, acc[2 * j]);
+                acc[2 * j + 1] = fmaf(f.y, w, acc[2 * j + 1]);
+            }
+        }
+    } else {
+        for (int k = 0; k < top_k; ++k) {
+            const int p = tok * top_k + k;
+            const int64_t eid = static_cast<int64_t>(topk_ids[p]);
+            if (eid < 0 || eid >= E) continue;
+            const float w = topk_weights[p];
+            uint4 v = *reinterpret_cast<const uint4*>(&pair_out[static_cast<size_t>(p) * PAIR_STRIDE + d8]);
+            const __nv_bfloat162* b2 = reinterpret_cast<const __nv_bfloat162*>(&v);
+            #pragma unroll
+            for (int j = 0; j < 4; ++j) {
+                float2 f = __bfloat1622float2(b2[j]);
+                acc[2 * j]     = fmaf(f.x, w, acc[2 * j]);
+                acc[2 * j + 1] = fmaf(f.y, w, acc[2 * j + 1]);
+            }
         }
     }
 
@@ -703,6 +747,62 @@ __global__ void moe_small_m_reduce8_chunk_kernel(
     ov.z = pack_bf16x2_rn(acc[4], acc[5]);
     ov.w = pack_bf16x2_rn(acc[6], acc[7]);
     *reinterpret_cast<uint4*>(&out_bf16[static_cast<size_t>(tok) * kHidden + n_base + d8]) = ov;
+}
+
+template <int BM, int TOP_K_CONST, typename IdxT>
+void launch_grouped_small_m(
+    const __nv_bfloat16* X,
+    const uint8_t* W13,
+    const float* S13,
+    const uint8_t* W2,
+    const float* S2,
+    const IdxT* topk_ids,
+    const float* topk_weights,
+    __nv_bfloat16* w13_bf16,
+    int32_t* sorted_token_ids,
+    float* sorted_weights,
+    int32_t* tile_expert_id,
+    int32_t* tile_m_start,
+    int32_t* tile_m_len,
+    int32_t* d_num_tiles,
+    __nv_bfloat16* pair_buf,
+    bool full_buf,
+    __nv_bfloat16* out_bf16,
+    int M,
+    int E,
+    int top_k,
+    int num_pairs,
+    cudaStream_t stream)
+{
+    moe_group_small_m_kernel<BM, IdxT><<<1, 256, 0, stream>>>(
+        topk_ids, topk_weights,
+        sorted_token_ids, sorted_weights,
+        tile_expert_id, tile_m_start, tile_m_len, d_num_tiles,
+        num_pairs, E);
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
+    const int max_tiles_launch = std::min(num_pairs, E + (num_pairs / BM));
+    moe_w8a16_w13_kernel<BM, TOP_K_CONST><<<dim3(max_tiles_launch, (2 * kMoeInter) / 64), 128, 0, stream>>>(
+        X, W13, S13, sorted_token_ids, tile_expert_id, tile_m_start, tile_m_len, d_num_tiles, w13_bf16, top_k);
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
+    if (full_buf) {
+        moe_w8a16_silu_down_chunk_kernel<BM, kHidden><<<dim3(max_tiles_launch, kHidden / 64), 128, 0, stream>>>(
+            w13_bf16, W2, S2, sorted_token_ids,
+            tile_expert_id, tile_m_start, tile_m_len, d_num_tiles, pair_buf, 0);
+        C10_CUDA_KERNEL_LAUNCH_CHECK();
+        moe_small_m_reduce_chunk_kernel<IdxT, kHidden, TOP_K_CONST><<<M, 256, 0, stream>>>(
+            pair_buf, topk_ids, topk_weights, out_bf16, 0, E, top_k);
+        C10_CUDA_KERNEL_LAUNCH_CHECK();
+    } else {
+        for (int n_base = 0; n_base < kHidden; n_base += 512) {
+            moe_w8a16_silu_down_chunk_kernel<BM, 512><<<dim3(max_tiles_launch, 512 / 64), 128, 0, stream>>>(
+                w13_bf16, W2, S2, sorted_token_ids,
+                tile_expert_id, tile_m_start, tile_m_len, d_num_tiles, pair_buf, n_base);
+            C10_CUDA_KERNEL_LAUNCH_CHECK();
+            moe_small_m_reduce_chunk_kernel<IdxT, 512, TOP_K_CONST><<<M, 64, 0, stream>>>(
+                pair_buf, topk_ids, topk_weights, out_bf16, n_base, E, top_k);
+            C10_CUDA_KERNEL_LAUNCH_CHECK();
+        }
+    }
 }
 
 template <typename IdxT>
@@ -727,84 +827,80 @@ void dispatch_moe_w8a16(
     __nv_bfloat16* out_bf16,
     int M,
     int E,
+    int top_k,
     cudaStream_t stream)
 {
     if (M == 1) {
-        moe_w8a16_m1_w13_kernel<IdxT><<<dim3(8, 1024 / 64), 128, 0, stream>>>(
+        moe_w8a16_m1_w13_kernel<IdxT><<<dim3(top_k, 1024 / 64), 128, 0, stream>>>(
             X, W13, S13, topk_ids, w13_bf16, E);
         C10_CUDA_KERNEL_LAUNCH_CHECK();
-        moe_w8a16_m1_silu_down_kernel<IdxT><<<dim3(8, 2048 / 64), 128, 0, stream>>>(
+        moe_w8a16_m1_silu_down_kernel<IdxT><<<dim3(top_k, 2048 / 64), 128, 0, stream>>>(
             w13_bf16, W2, S2, topk_ids, down8_m1, E);
         C10_CUDA_KERNEL_LAUNCH_CHECK();
-        moe_m1_reduce8_kernel<IdxT><<<1, 256, 0, stream>>>(
-            down8_m1, topk_ids, topk_weights, out_bf16, E);
+        if (top_k == 8) {
+            moe_m1_reduce_kernel<IdxT, 8><<<1, 256, 0, stream>>>(
+                down8_m1, topk_ids, topk_weights, out_bf16, E, 8);
+        } else if (top_k == 12) {
+            moe_m1_reduce_kernel<IdxT, 12><<<1, 256, 0, stream>>>(
+                down8_m1, topk_ids, topk_weights, out_bf16, E, 12);
+        } else if (top_k == 16) {
+            moe_m1_reduce_kernel<IdxT, 16><<<1, 256, 0, stream>>>(
+                down8_m1, topk_ids, topk_weights, out_bf16, E, 16);
+        } else {
+            moe_m1_reduce_kernel<IdxT, 0><<<1, 256, 0, stream>>>(
+                down8_m1, topk_ids, topk_weights, out_bf16, E, top_k);
+        }
         C10_CUDA_KERNEL_LAUNCH_CHECK();
         return;
     }
 
-    const int num_pairs = M * kTopK;
+    const int num_pairs = M * top_k;
     __nv_bfloat16* pair_buf = reinterpret_cast<__nv_bfloat16*>(out_fp32);
     const bool full_buf = (out_fp32_numel >= static_cast<int64_t>(num_pairs) * (kHidden / 2));
 
-    if (M <= 32) {
-        moe_group_small_m_kernel<8, IdxT><<<1, 256, 0, stream>>>(
-            topk_ids, topk_weights,
-            sorted_token_ids, sorted_weights,
-            tile_expert_id, tile_m_start, tile_m_len, d_num_tiles,
-            num_pairs, E);
-        C10_CUDA_KERNEL_LAUNCH_CHECK();
-        int max_tiles_launch = std::min(num_pairs, E + (num_pairs >> 3));
-        moe_w8a16_w13_kernel<8><<<dim3(max_tiles_launch, (2 * kMoeInter) / 64), 128, 0, stream>>>(
-            X, W13, S13, sorted_token_ids, tile_expert_id, tile_m_start, tile_m_len, d_num_tiles, w13_bf16);
-        C10_CUDA_KERNEL_LAUNCH_CHECK();
-        if (full_buf) {
-            moe_w8a16_silu_down_chunk_kernel<8, kHidden><<<dim3(max_tiles_launch, kHidden / 64), 128, 0, stream>>>(
-                w13_bf16, W2, S2, sorted_token_ids,
-                tile_expert_id, tile_m_start, tile_m_len, d_num_tiles, pair_buf, 0);
-            C10_CUDA_KERNEL_LAUNCH_CHECK();
-            moe_small_m_reduce8_chunk_kernel<IdxT, kHidden><<<M, 256, 0, stream>>>(
-                pair_buf, topk_ids, topk_weights, out_bf16, 0, E);
-            C10_CUDA_KERNEL_LAUNCH_CHECK();
+    if (num_pairs <= 256) {
+        if (top_k == 8) {
+            launch_grouped_small_m<8, 8, IdxT>(
+                X, W13, S13, W2, S2, topk_ids, topk_weights, w13_bf16,
+                sorted_token_ids, sorted_weights, tile_expert_id, tile_m_start, tile_m_len,
+                d_num_tiles, pair_buf, full_buf, out_bf16, M, E, 8, num_pairs, stream);
+        } else if (top_k == 12) {
+            launch_grouped_small_m<8, 12, IdxT>(
+                X, W13, S13, W2, S2, topk_ids, topk_weights, w13_bf16,
+                sorted_token_ids, sorted_weights, tile_expert_id, tile_m_start, tile_m_len,
+                d_num_tiles, pair_buf, full_buf, out_bf16, M, E, 12, num_pairs, stream);
+        } else if (top_k == 16) {
+            launch_grouped_small_m<8, 16, IdxT>(
+                X, W13, S13, W2, S2, topk_ids, topk_weights, w13_bf16,
+                sorted_token_ids, sorted_weights, tile_expert_id, tile_m_start, tile_m_len,
+                d_num_tiles, pair_buf, full_buf, out_bf16, M, E, 16, num_pairs, stream);
         } else {
-            for (int n_base = 0; n_base < kHidden; n_base += 512) {
-                moe_w8a16_silu_down_chunk_kernel<8, 512><<<dim3(max_tiles_launch, 512 / 64), 128, 0, stream>>>(
-                    w13_bf16, W2, S2, sorted_token_ids,
-                    tile_expert_id, tile_m_start, tile_m_len, d_num_tiles, pair_buf, n_base);
-                C10_CUDA_KERNEL_LAUNCH_CHECK();
-                moe_small_m_reduce8_chunk_kernel<IdxT, 512><<<M, 64, 0, stream>>>(
-                    pair_buf, topk_ids, topk_weights, out_bf16, n_base, E);
-                C10_CUDA_KERNEL_LAUNCH_CHECK();
-            }
+            launch_grouped_small_m<8, 0, IdxT>(
+                X, W13, S13, W2, S2, topk_ids, topk_weights, w13_bf16,
+                sorted_token_ids, sorted_weights, tile_expert_id, tile_m_start, tile_m_len,
+                d_num_tiles, pair_buf, full_buf, out_bf16, M, E, top_k, num_pairs, stream);
         }
     } else {
-        moe_group_small_m_kernel<16, IdxT><<<1, 256, 0, stream>>>(
-            topk_ids, topk_weights,
-            sorted_token_ids, sorted_weights,
-            tile_expert_id, tile_m_start, tile_m_len, d_num_tiles,
-            num_pairs, E);
-        C10_CUDA_KERNEL_LAUNCH_CHECK();
-        int max_tiles_launch = std::min(num_pairs, E + (num_pairs >> 4));
-        moe_w8a16_w13_kernel<16><<<dim3(max_tiles_launch, (2 * kMoeInter) / 64), 128, 0, stream>>>(
-            X, W13, S13, sorted_token_ids, tile_expert_id, tile_m_start, tile_m_len, d_num_tiles, w13_bf16);
-        C10_CUDA_KERNEL_LAUNCH_CHECK();
-        if (full_buf) {
-            moe_w8a16_silu_down_chunk_kernel<16, kHidden><<<dim3(max_tiles_launch, kHidden / 64), 128, 0, stream>>>(
-                w13_bf16, W2, S2, sorted_token_ids,
-                tile_expert_id, tile_m_start, tile_m_len, d_num_tiles, pair_buf, 0);
-            C10_CUDA_KERNEL_LAUNCH_CHECK();
-            moe_small_m_reduce8_chunk_kernel<IdxT, kHidden><<<M, 256, 0, stream>>>(
-                pair_buf, topk_ids, topk_weights, out_bf16, 0, E);
-            C10_CUDA_KERNEL_LAUNCH_CHECK();
+        if (top_k == 8) {
+            launch_grouped_small_m<16, 8, IdxT>(
+                X, W13, S13, W2, S2, topk_ids, topk_weights, w13_bf16,
+                sorted_token_ids, sorted_weights, tile_expert_id, tile_m_start, tile_m_len,
+                d_num_tiles, pair_buf, full_buf, out_bf16, M, E, 8, num_pairs, stream);
+        } else if (top_k == 12) {
+            launch_grouped_small_m<16, 12, IdxT>(
+                X, W13, S13, W2, S2, topk_ids, topk_weights, w13_bf16,
+                sorted_token_ids, sorted_weights, tile_expert_id, tile_m_start, tile_m_len,
+                d_num_tiles, pair_buf, full_buf, out_bf16, M, E, 12, num_pairs, stream);
+        } else if (top_k == 16) {
+            launch_grouped_small_m<16, 16, IdxT>(
+                X, W13, S13, W2, S2, topk_ids, topk_weights, w13_bf16,
+                sorted_token_ids, sorted_weights, tile_expert_id, tile_m_start, tile_m_len,
+                d_num_tiles, pair_buf, full_buf, out_bf16, M, E, 16, num_pairs, stream);
         } else {
-            for (int n_base = 0; n_base < kHidden; n_base += 512) {
-                moe_w8a16_silu_down_chunk_kernel<16, 512><<<dim3(max_tiles_launch, 512 / 64), 128, 0, stream>>>(
-                    w13_bf16, W2, S2, sorted_token_ids,
-                    tile_expert_id, tile_m_start, tile_m_len, d_num_tiles, pair_buf, n_base);
-                C10_CUDA_KERNEL_LAUNCH_CHECK();
-                moe_small_m_reduce8_chunk_kernel<IdxT, 512><<<M, 64, 0, stream>>>(
-                    pair_buf, topk_ids, topk_weights, out_bf16, n_base, E);
-                C10_CUDA_KERNEL_LAUNCH_CHECK();
-            }
+            launch_grouped_small_m<16, 0, IdxT>(
+                X, W13, S13, W2, S2, topk_ids, topk_weights, w13_bf16,
+                sorted_token_ids, sorted_weights, tile_expert_id, tile_m_start, tile_m_len,
+                d_num_tiles, pair_buf, full_buf, out_bf16, M, E, top_k, num_pairs, stream);
         }
     }
 }
@@ -837,8 +933,20 @@ void qwen4_moe_w8a16_sm121(
     TORCH_CHECK(E <= 256, "qwen4_moe_w8a16_sm121 supports E <= 256");
     TORCH_CHECK(x_bf16.size(1) == kHidden && w13_u8.size(1) == 2 * kMoeInter && w2_u8.size(2) == kMoeInter,
                 "qwen4_moe_w8a16_sm121 expects H=2048, I=512");
-    TORCH_CHECK(topk_ids.size(0) == M && topk_ids.size(1) == kTopK, "topk_ids must be [M, 8]");
-    TORCH_CHECK(out_fp32.numel() >= static_cast<int64_t>(M) * kHidden, "out_fp32 scratch too small");
+    TORCH_CHECK(topk_ids.dim() == 2 && topk_ids.size(0) == M, "topk_ids must be [M, top_k]");
+    const int top_k = static_cast<int>(topk_ids.size(1));
+    TORCH_CHECK(top_k >= 1 && top_k <= kMaxTopK, "topk_ids.size(1) must be in 1..16");
+    TORCH_CHECK(topk_weights.dim() == 2 && topk_weights.size(0) == M && topk_weights.size(1) == top_k,
+                "topk_weights must match topk_ids [M, top_k]");
+    const int64_t num_pairs = static_cast<int64_t>(M) * top_k;
+    TORCH_CHECK(w13_bf16.numel() >= num_pairs * (2 * kMoeInter), "w13_bf16 scratch too small");
+    if (M == 1) {
+        TORCH_CHECK(down8_m1.numel() >= static_cast<int64_t>(top_k) * kHidden, "down8_m1 scratch too small");
+    } else {
+        TORCH_CHECK(sorted_token_ids.numel() >= num_pairs && sorted_weights.numel() >= num_pairs,
+                    "sorted scratch too small");
+        TORCH_CHECK(out_fp32.numel() >= num_pairs * 256, "out_fp32 scratch too small");
+    }
 
     auto stream = c10::cuda::getCurrentCUDAStream();
     const auto* X = reinterpret_cast<const __nv_bfloat16*>(x_bf16.data_ptr());
@@ -861,11 +969,11 @@ void qwen4_moe_w8a16_sm121(
     if (topk_ids.scalar_type() == torch::kInt32) {
         dispatch_moe_w8a16<int32_t>(
             X, W13, S13, W2, S2, topk_ids.data_ptr<int32_t>(), tw,
-            w13_b, d8, stid, swt, te, tms, tml, dnt, of32, out_fp32.numel(), obf, M, E, stream);
+            w13_b, d8, stid, swt, te, tms, tml, dnt, of32, out_fp32.numel(), obf, M, E, top_k, stream);
     } else if (topk_ids.scalar_type() == torch::kInt64) {
         dispatch_moe_w8a16<int64_t>(
             X, W13, S13, W2, S2, topk_ids.data_ptr<int64_t>(), tw,
-            w13_b, d8, stid, swt, te, tms, tml, dnt, of32, out_fp32.numel(), obf, M, E, stream);
+            w13_b, d8, stid, swt, te, tms, tml, dnt, of32, out_fp32.numel(), obf, M, E, top_k, stream);
     } else {
         TORCH_CHECK(false, "topk_ids must be int32 or int64");
     }
