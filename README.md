@@ -52,7 +52,26 @@ This project builds on outstanding open-source work from the DGX Spark and vLLM 
 
 Measured head-to-head against official `vllm/vllm-openai:qwen4` (`stock_gold`) at **`max_model_len = 1,048,576` (1M context)** on NVIDIA GB10 (`sm_121a`, 121.6 GiB Unified Memory):
 
-| Metric | Stock vLLM (`stock_gold`) | Surgical V2 Default (`T2-1` ON) | **Surgical V2.1 Gold (`knob_c`, Default)** |
+### Surgical V2.1 → V2.2 → V2.3 Golden Progression (`1× GB10`, `1,989 MHz` locked)
+
+Measured with `spark-bench` (`--short-runs 5 --long-runs 3 --thinking off`, same-path remote E2E) and the full **180-case 4-suite R2 programmatic quality audit** (`bench/quality_runner.py --suite all`):
+
+| Metric | Stock vLLM (`k=8`) | Surgical V2.1 Gold (`k=8`) | Surgical V2.2 Golden (`k=8`) | **Surgical V2.3 Golden (`k=12`, Default)** |
+|---|---:|---:|---:|---:|
+| **`spark-bench` 50/50 Score (V2.2 = 100)** | — | `97.7` *(V2.1=100 → V2.2=102.4)* | **`100.0`** | `87.3` *(90.6 loopback)* |
+| **Single-User Short (`c=1`) Decode** | — | `64.02 tok/s` | **`68.22 tok/s`** (`+6.6%`) | `56.52 tok/s` *(60.65 loopback)* |
+| **Single-User Long (~8K, `c=1`) Decode** | — | `64.42 tok/s` | **`74.18 tok/s`** (`+15.2%`) | `44.84 tok/s` *(52.92 loopback)* |
+| **Multi-Agent (`c=4` / `c=8`) Aggregate** | — | `118.48 / 158.61 tok/s` | **`118.56 / 160.50 tok/s`** | `109.30 / 139.26 tok/s` |
+| **Min Available Unified RAM / Swap Growth** | `16.62 GiB / 1,210 MiB` | `22.58 GiB / 0.0 MiB` | **`24.31 GiB / 0.0 MiB`** | `23.49 GiB / 0.0 MiB` |
+| **R2 180-Case Programmatic Pass Rate** | `147/180 (81.67%)` | `146/180 (81.11%)` | `146/180 (81.11%)` *(bit-exact)* | **`154/180 (85.56%)`** (**`+4.44 pp`**, `p=0.0574`) |
+| **R2 Suite 1: Subagent & IFEval (`N=50`)** | `29/50 (58.0%)` | `28/50 (56.0%)` | `28/50 (56.0%)` | **`35/50 (70.0%)`** (**`+14.0 pp`**) |
+| **R2 Suite 3: Long Context 20K–164K (`N=45`)** | `43/45 (95.6%)` | `43/45 (95.6%)` | `43/45 (95.6%)` | **`44/45 (97.8%)`** |
+| **R2 180-Case Glitches / Output Tokens** | `5` / `41,407` | `4` / `41,280` | `4` / `41,280` | **`3` / `40,011` (`-3.1%`)** |
+| **R2 180-Case Cumulative Wall Time** | `2,295.3 s` | `1,231.8 s` | `~1,231.8 s` | **`1,306.0 s`** (`+6.0%` vs V2.2, **`1.76×`** vs Stock) |
+
+> **Baseline Calibration (`V2.1 Gold` vs `Stock` & `T2-1 ON`):**
+
+| Metric | Stock vLLM (`stock_gold`) | Surgical V2 Default (`T2-1` ON) | **Surgical V2.1 Gold (`knob_c`)** |
 |---|---:|---:|---:|
 | **Clean Mean Decode Throughput** | 41.23 tok/s | 95.10 tok/s | **83.07 tok/s (2.01×)** |
 | **Daily Driver (Suite 2) Decode / TTFT P50** | — | — | **58.11 tok/s / 153.5 ms** |
