@@ -16,6 +16,8 @@
 
 Built and battle-tested on twin DGX Spark systems: **ASUS Ascent GX10** (daily production) and **MSI EdgeXpert** (experiment lab).
 
+**Contributors:** **[Jeff (`@jeff-defuser`)](https://github.com/jeff-defuser)** · **Gemini Neon** *(AI Co-Engineer)* · **Gemini Carbon** *(AI Code Reviewer)*
+
 > **Read the full step-by-step story first:** [**From Stock vLLM to Surgical V2.31 — The Complete First-Principles Roadmap →**](docs/roadmap-v1-to-v231.md)
 
 ---
