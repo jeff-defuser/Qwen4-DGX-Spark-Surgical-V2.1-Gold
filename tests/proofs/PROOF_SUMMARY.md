@@ -11,7 +11,7 @@ A **formal mathematical proof** using Microsoft's **`Z3` Theorem Prover** (paire
 - It is like **proving from geometry that a physical lock cannot jam under any possible key**—rather than trying 20 keys from your pocket and hoping for the best.
 - Even better: whenever an assumption only holds under specific configuration rules (as in `I2`, `I3` on sudden stop tokens, or `I5` on older sibling kernels), `Z3` doesn't shrug—it immediately computes and prints an **exact mathematical counterexample ("concrete witness")**, showing us the exact numbers that would fail and proving how our production guardrails resolve them.
 
-We introduced this proof suite during **Step 5** of our roadmap—driven by **Poteto's** engineering prompt cleanup pass (*"cut half the codebase, strip out clutter, and mathematically lock in our hard-won invariants"*). All **25 formal proofs** across `I1..I7` execute locally in **2.56 seconds**.
+We introduced this proof suite during **Step 5** of our roadmap—driven by **[Poteto (`@poteto`)](https://github.com/poteto)**'s ([X `@poteto`](https://x.com/poteto)) engineering prompt cleanup pass (*"cut half the codebase, strip out clutter, and mathematically lock in our hard-won invariants"*). All **25 formal proofs** across `I1..I7` execute locally in **2.56 seconds**.
 
 ---
 

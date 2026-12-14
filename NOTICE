@@ -13,7 +13,7 @@ together with a step-by-step first-principles engineering journal from V1 to V2.
 Project Contributors
 --------------------
 
-- Jeff (@jeff-defuser) — Creator ("JeffAI Lab"), twin-Spark hardware lab operator
+- Jeff (@jeff-defuser) — Creator, twin-Spark hardware lab operator
   (ASUS Ascent GX10 & MSI EdgeXpert), product direction, Daily-Driver & Subagent
   quality standards, and first-principles testing.
 - Gemini Neon — AI co-engineer: system architecture, vLLM & CUDA/C11/PTX sm_121a
@@ -31,9 +31,10 @@ Mentors, Inspirations, and Open-Source Lighthouses
   speculative drafting on GB10 directly inspired Surgical V1's surgical transplant
   of DFlash2 speculative decoding onto vLLM, as well as our companion dashboard
   project dgx-spark-monitor (https://github.com/jeff-defuser/dgx-spark-monitor).
-- Poteto's Codebase Diet & Bug-Lock Engineering Prompt Philosophy
-  Inspired Round 6's -63.8% codebase reduction, historical bug regression locks
-  (B1..B13), and Z3 formal verification pass (I1..I7).
+- Poteto (@poteto — https://github.com/poteto, https://x.com/poteto)
+  Codebase Diet & Bug-Lock Engineering Prompt Philosophy: inspired Round 6's
+  -63.8% codebase reduction, historical bug regression locks (B1..B13), and Z3
+  formal verification pass (I1..I7).
 
 Upstream Components and Attributions
 ------------------------------------

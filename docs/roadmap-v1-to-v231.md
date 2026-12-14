@@ -10,7 +10,7 @@
 
 ---
 
-## Prologue: From Vibe-Coding Tetris & MiaAI Lab's Lighthouse to "JeffAI Lab"
+## Prologue: From Vibe-Coding Tetris & MiaAI Lab's Lighthouse to Building Our Own Engine
 
 When I started coding with AI, I wasn't a systems programmer. I was vibe-coding mini Tetris games.
 
@@ -18,7 +18,7 @@ When I got my NVIDIA DGX Spark (`GB10`, 128 GB unified memory) to run local AI m
 
 Looking back, **MiaAI Lab was my mentor and lighthouse**. Seeing their tools work made me realize a quiet 30-watt box sitting on a desk could genuinely run frontier-class models locally.
 
-Eventually, curiosity took over. I stopped wanting to just press someone else's "run" button—I wanted to understand *why* an engine was fast or slow, *why* memory filled up, and whether "faster" optimizations were secretly making the AI dumber. One step at a time, that turned into my own little **"JeffAI Lab"**:
+Eventually, curiosity took over. I stopped wanting to just press someone else's "run" button—I wanted to understand *why* an engine was fast or slow, *why* memory filled up, and whether "faster" optimizations were secretly making the AI dumber. One step at a time, I started building my own tools and engine:
 1. First, I built my own zero-dependency, NeXTSTEP-styled cluster dashboard: **[`jeff-defuser/dgx-spark-monitor`](https://github.com/jeff-defuser/dgx-spark-monitor)**.
 2. Next, together with **Gemini Neon** (my AI co-engineer) and **Gemini Carbon** (code reviewer), I went down the rabbit hole of building a custom inference engine for **[`Qwen/Qwen4-35B-A3B-FP8`](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8)**.
 
@@ -164,13 +164,13 @@ People often ask two questions: *"Why are custom CUDA/PTX kernels faster than Py
 ---
 
 ## Step 5 — The "Poteto Prompt": Cut 64% of the Code, Lock Old Bugs & Prove Math with `Z3`
-**Stage:** Production Hardening (`Round 6`) · **Inspiration:** Poteto's Engineering Prompt + Microsoft `Z3` Theorem Prover
+**Stage:** Production Hardening (`Round 6`) · **Inspiration:** [Poteto (`@poteto`)](https://github.com/poteto) ([X `@poteto`](https://x.com/poteto)) + Microsoft `Z3` Theorem Prover
 
 ### 1. The Problem
 After five rounds of rapid prototyping, our working folder had ballooned to **24,590 lines** of scripts, old V1 backup folders, experimental microbenchmarks, and half-retired hooks. Fast vibe-coded prototypes turn into fragile spaghetti if you don't clean house.
 
 ### 2. First-Principles Mindset (Borrowing Poteto's Prompt!)
-For Step 5, I borrowed **Poteto's famous engineering prompt mindset**:
+For Step 5, I borrowed **[Poteto](https://github.com/poteto)**'s famous engineering prompt mindset:
 > *"Cut 50% of the codebase, make it faster, and turn every old bug into a permanent lesson."*
 
 ### 3. What We Did
@@ -291,7 +291,7 @@ If I look back at this repo two years from now, here are the seven lessons I nev
 2. **Respect physical hardware over cloud defaults.** Unified memory (`128 GB` shared room) and narrow bandwidth (`273 GB/s` hallway) flip data-center rules upside down.
 3. **Ignore X/Reddit `tok/s` vanity screenshots.** If an engine can't hold a 1M-token book, serve 8 concurrent agents, read PDFs/videos, and stay at `0` swap, its short-prompt `tok/s` is just a party trick.
 4. **Quality beats raw speed every single time.** Giving up `95 → 83 tok/s` in V2.1 to eliminate JSON/factual drift—and trading a few `tok/s` in V2.3 (`k=12`) for `+14%` smarter subagents and shorter thinking—made the daily experience night-and-day better.
-5. **Open source is a relay race.** From **MiaAI Lab**'s lighthouse (`TensorFold` & `sparkDash`), to **`sfxnz`**, **`RadixArk`**, **`yanauto`**, **`Djordje-Stojanovic`**, **`namastex888`**, **Ebing & Glavaš**, **Poteto**, and **vLLM PR authors**—we stood on giants' shoulders, tested honestly, and passed our findings forward.
+5. **Open source is a relay race.** From **MiaAI Lab**'s lighthouse (`TensorFold` & `sparkDash`), to **`sfxnz`**, **`RadixArk`**, **`yanauto`**, **`Djordje-Stojanovic`**, **`namastex888`**, **Ebing & Glavaš**, **[Poteto](https://github.com/poteto)**, and **vLLM PR authors**—we stood on giants' shoulders, tested honestly, and passed our findings forward.
 6. **Clean your code and lock your old bugs.** Cutting `64%` of dead code and turning old bugs + math assumptions into `B1..B13` tests and `Z3` proofs kept the stack sane as we iterated to V2.31.
 7. **With first principles and great AI partners, low-level systems DIY is open to everyone.** Going from vibe-coding Tetris to co-engineering zero-spill `sm_121a` CUDA/PTX kernels with **Gemini Neon** and **Gemini Carbon** proved that curiosity, humility, and rigorous testing matter more than credentials.
 

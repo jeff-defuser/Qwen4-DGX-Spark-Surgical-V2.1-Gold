@@ -4,7 +4,7 @@
 
 ## Why These Tests Exist: Never Step in the Same Trap Twice
 
-During **Step 5** of our roadmap—inspired by **Poteto's** engineering prompt philosophy (*"cut 50% of the codebase, make it faster, and turn every historical bug into a permanent lock"*), we adopted a simple first-principles rule:
+During **Step 5** of our roadmap—inspired by **[Poteto (`@poteto`)](https://github.com/poteto)**'s ([X `@poteto`](https://x.com/poteto)) engineering prompt philosophy (*"cut 50% of the codebase, make it faster, and turn every historical bug into a permanent lock"*), we adopted a simple first-principles rule:
 
 > **Every painful bug we ever hit from `V1` to `V2.31` must become an automated trap so neither we—nor any future contributor or AI agent—can ever re-introduce it.**
 
