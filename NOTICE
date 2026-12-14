@@ -2,12 +2,38 @@ NOTICE
 ======
 
 Qwen4 DGX Spark Surgical V2.31 Golden
-Copyright 2026 Contributors to Qwen4-DGX-Spark-Surgical-V2.31-Golden
+Copyright 2026 Jeff (@jeff-defuser) and Contributors to Qwen4-DGX-Spark-Surgical-V2.31-Golden
 
 This repository packages a Quality-First vLLM serving stack, native sm_121a
 CUDA/C11 kernels, formal Z3 invariant proofs, optional BF16 attention splice
 utilities, and benchmark/quality-audit tooling for serving
-Qwen/Qwen4-35B-A3B-FP8 on 1x NVIDIA DGX Spark (GB10, sm_121a, 128 GB Unified Memory).
+Qwen/Qwen4-35B-A3B-FP8 on 1x NVIDIA DGX Spark (GB10, sm_121a, 128 GB Unified Memory),
+together with a step-by-step first-principles engineering journal from V1 to V2.31.
+
+Project Contributors
+--------------------
+
+- Jeff (@jeff-defuser) — Creator ("JeffAI Lab"), twin-Spark hardware lab operator
+  (ASUS Ascent GX10 & MSI EdgeXpert), product direction, Daily-Driver & Subagent
+  quality standards, and first-principles testing.
+- Gemini Neon — AI co-engineer: system architecture, vLLM & CUDA/C11/PTX sm_121a
+  kernel surgery, Z3 formal invariant proofs, benchmark harness, and documentation.
+- Gemini Carbon — AI code reviewer & post-deployment auditor: caught the V2.3 O1
+  hardcoded top_k=8 silent fallback that led to Surgical V2.31 Golden, and
+  co-authored the trilingual first-principles documentation rewrite.
+
+Mentors, Inspirations, and Open-Source Lighthouses
+--------------------------------------------------
+
+- Mia's AI Lab (MiaAI-Lab — https://github.com/MiaAI-Lab, https://x.com/MiaAI_lab)
+  Special shoutout as the mentor and lighthouse that inspired this Local AI journey
+  (sparkDash monitoring and the TensorFold engine). Observing TensorFold's DFlash2
+  speculative drafting on GB10 directly inspired Surgical V1's surgical transplant
+  of DFlash2 speculative decoding onto vLLM, as well as our companion dashboard
+  project dgx-spark-monitor (https://github.com/jeff-defuser/dgx-spark-monitor).
+- Poteto's Codebase Diet & Bug-Lock Engineering Prompt Philosophy
+  Inspired Round 6's -63.8% codebase reduction, historical bug regression locks
+  (B1..B13), and Z3 formal verification pass (I1..I7).
 
 Upstream Components and Attributions
 ------------------------------------
@@ -75,8 +101,8 @@ Upstream Components and Attributions
    - sfxnz/Qwen4-35B-A3B-FP8-vLLM-DGX-Spark (Apache-2.0 / MIT, Copyright 2026 sfxnz)
      URL: https://github.com/sfxnz/Qwen4-35B-A3B-FP8-vLLM-DGX-Spark
      Reference Commit: 2243eea506
-     Core serving recipe patterns, runtime hooks, and native sm_121a kernels
-     borrowed or adapted in:
+     Core serving recipe patterns, runtime hooks, KL ablation inspiration, and
+     native sm_121a kernels borrowed or adapted in:
        * hooks/qwen4_site_hooks.py
        * hooks/qwen4_odirect_loader.py
        * kernels/ple_aio_native.c & kernels/ple_aio_offload.py (512B O_DIRECT Linux AIO + async Layer-0 overlap)
@@ -107,7 +133,7 @@ Upstream Components and Attributions
      construction (only modifying the 26 unquantized BF16 attention output projections
      in shards 00031..00033 while hardlinking untouched shards).
 
-7. Inspirations and Prior Art:
+7. Additional Prior Art:
    - vLLM Issue #56088 by seanphan (PixelML/deepspec-qwen38-flash-next) for
      documenting Qwen4Exp DFlash blockers on DGX Spark.
    - sgl-project/sglang (Apache-2.0) and Sylvan820/sglang-dmtp (Apache-2.0)
@@ -126,12 +152,13 @@ Zero AGPL-3.0 code is included in this repository.
      and kernels/dflash2_sm121.cu/.py (O6 fused DFlash2 context KV append).
    - Quality-First Golden Calibration (knob_c): disabling lossy T2-1 dense/lm_head
      quantization (QWEN4_T21_HYBRID_DENSE="") verified via R1 Top-5 KL microscope
-     and R2 4-suite quality audit (0 factual/formatting regressions, 0 MiB swap).
+     and R2 4-suite Daily-Driver & Subagent quality audit (0 factual/formatting
+     regressions, 0 MiB swap).
    - Z3 formal invariant proofs (tests/proofs/test_i1..i7), historical bug
      regression tests (B1..B13), GPU invariant fuzzing (I8..I14), and
      spark-llm-bench evaluation harness (bench/).
 
-9. Surgical V2.2 & V2.3 Golden Additions and Credits (Apache-2.0):
+9. Surgical V2.2, V2.3 & V2.31 Golden Additions and Credits (Apache-2.0):
    - V2.2 Golden: Inspired by Djordje-Stojanovic/dgx-spark-inferencetune
      (https://github.com/Djordje-Stojanovic/dgx-spark-inferencetune) for
      Cortex-X925 big-core CPU pinning (--cpuset-cpus="5-9,15-19") and online
@@ -141,3 +168,6 @@ Zero AGPL-3.0 code is included in this repository.
      PR #57197, Reddit r/Qwen_AI) and Ebing & Glavaš ("Watch Your Norms: On
      Test-Time Expert Reduction in Multilingual MoEs", EMNLP 2026,
      arXiv:2612.13386).
+   - V2.31 Golden: Post-deployment audit (credit to Gemini Carbon review) and
+     dynamic top_k = 1..16 generalization of kernels/moe_w8a16_sm121.cu/.py (O1)
+     with QWEN4_O1_MAX_M=20 for c=1..4 DFlash2 speculative verification.

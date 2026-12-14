@@ -1,7 +1,7 @@
 # Qwen4 DGX Spark Surgical V2.31 Golden
 
 <p align="center">
-  <a href="README.md">English</a> | <strong>简体中文</strong>
+  <a href="README.md">English</a> | <strong>简体中文</strong> | <a href="README.zh-TW.md">繁體中文</a>
 </p>
 
 <p align="center">
@@ -9,121 +9,124 @@
   <img src="https://img.shields.io/badge/Version-Surgical%20V2.31%20Golden-goldenrod.svg" alt="Version: Surgical V2.31 Golden">
   <img src="https://img.shields.io/badge/Hardware-NVIDIA%20DGX%20Spark%20(GB10%20sm__121a)-76B900.svg" alt="Hardware: NVIDIA DGX Spark GB10">
   <img src="https://img.shields.io/badge/Model-Qwen4--35B--A3B--FP8-purple.svg" alt="Model: Qwen4-35B-A3B-FP8">
-  <img src="https://img.shields.io/badge/Context-1M%20Tokens%20(3.78x%20KV)-orange.svg" alt="Context: 1M Tokens">
+  <img src="https://img.shields.io/badge/Context-1M%20Tokens%20(10%2C000%20Pages)-orange.svg" alt="Context: 1M Tokens">
 </p>
 
-**面向单台 NVIDIA DGX Spark（GB10，`sm_121a`，128 GB 统一内存）的「质量优先」100% Apache-2.0 / MIT 推理引擎栈：包含原生 `sm_121a` CUDA/C11 算子、Z3 形式化不变量证明、无损保留 FP8 的可选 BF16 注意力 Splice 工具，以及完整的 KL 散度显微镜与四大套件评测框架，用于高效部署 [`Qwen/Qwen4-35B-A3B-FP8`](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8)。**
+**面向单台 NVIDIA DGX Spark（`GB10`，128 GB 统一内存 `Unified Memory`）的「质量优先 (`Quality-First`)」定制推理引擎 (`Custom Inference Engine`) —— 同时也是一份写给普通人的工程笔记：记录一个非程序员如何从靠直觉编程 (`Vibe Coding`) 写俄罗斯方块小游戏起步，一步步从第一性原理 (`First Principles`) 出发，动手打造出经过数学形式化验证的专属推理引擎。**
 
-已在 **ASUS Ascent GX10** 与 **MSI EdgeXpert** 两台 DGX Spark 主机上完成生产部署与全面实测验证。
+已在两台同构 DGX Spark 双胞胎主机上完成实战检验：**ASUS Ascent GX10**（日常主力生产机）与 **MSI EdgeXpert**（平行对照实验机）。
 
----
-
-## 致谢与上游灵感来源
-
-本项目站在 DGX Spark 与 vLLM 开源社区的肩膀上，特此致谢：
-
-- **[`sfxnz/Qwen4-35B-A3B-FP8-vLLM-DGX-Spark`](https://github.com/sfxnz/Qwen4-35B-A3B-FP8-vLLM-DGX-Spark)**（Apache-2.0 / MIT）— 核心灵感与重要基石。本项目借鉴或改编了 `sfxnz`（及 `sfxnz/DeepSeek-V4.1-Flash-1017-EXL3-2.7bpw-vLLM-2x-DGX-Spark`）的多项关键工程技巧与算子模式：包括 `O_DIRECT` 权重直读加载、512 B `O_DIRECT` Linux AIO PLE 卸载与 Layer-0 异步重叠、CuTeDSL AOT ELF 磁盘缓存、`sm_121` FP8 Prefill MoE 算子模式以及分段式 Dense/lm_head 混合精度框架。
-- **[`yanauto/Qwen4-35B-A3B-Heretic`](https://huggingface.co/yanauto/Qwen4-35B-A3B-Heretic)**（Apache-2.0）— 提供了双语（中/英）Rank-3 拒答编辑基（`splice/edit_basis.safetensors`）及参考重建脚本（`splice/apply_edit_basis.py`），支撑本项目的无损 FP8 覆盖层构建工具 `splice/`。
-- **[`RadixArk/Qwen4-35B-A3B-Dflash2`](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2)**（Apache-2.0，已于 2026-12-07 正式补充 Apache-2.0 许可证）— 提供用于动态 K（`k=7`）推测解码的 DFlash2 草稿模型。
-- **vLLM 与上游 PR 贡献者** — 集成并适配 PR `#71659`、`#66787`、`#71874`、`#71743`、`#54912`、`#71367`、`#66791`、`#71906`、`#71760`，以及 FlashInfer 与 Qwen 团队。所有固定 Commit 的完整版权声明见 [`NOTICE`](NOTICE)。
-- **[`namastex888`](https://github.com/sgl-project/sglang/issues/57122)（`sgl-project/sglang#57122`、PR `#57197`、`r/Qwen_AI`）与 Ebing & Glavaš（*"Watch Your Norms"*，EMNLP 2026，`arXiv:2612.13386`）** — **Surgical V2.3 Golden** 的核心创意来源：`namastex888` 基于 Ebing & Glavaš 的路由器范数论文，率先在 `Qwen4-35B-A3B` 上提出并实践了测试期 MoE Top-K 扩容（`num_experts_per_tok`）思路。本仓库 V2.3 针对 GB10 273 GB/s 统一内存与 DFlash2 进行了受控 A/B 验证，并选定 `k=12` plain 作为 GB10 最优甜点。
-- **[`Djordje-Stojanovic/dgx-spark-inferencetune`](https://github.com/Djordje-Stojanovic/dgx-spark-inferencetune)** — **Surgical V2.2 Golden** 中 Cortex-X925 大核绑核（`--cpuset-cpus="5-9,15-19"`）与 DFlash2 草稿模型本体在线量化（`patches/0011-dflash2-draft-quantization-config.patch`）的灵感来源。
-
-### Surgical V2.2、V2.3 与 V2.31 Golden 新增特性
-- **Surgical V2.31 Golden（当前默认 — `qwen4-surgical-v2.31:golden`，`QWEN4_O1_MAX_M=20`）：** 修复 `O1`（`kernels/moe_w8a16_sm121.cu`）在 `k=12` 下因写死 `kTopK=8` 而静默回退到 Triton 的 Bug，将 `O1` 原生 `sm_121a` W8A16 TensorCore MoE 扩展至动态 `top_k = 1..16`（`k=8` 100% 比特级一致，`k=12` 下 `M=1..20` 单步比 Triton 快 `2.15–4.26 ms`），并将 `QWEN4_O1_MAX_M` 从 `1` 提升至 `20`（完整覆盖 `c=1..4` DFlash2 验证步）。在保持与 V2.3 **`3/3` 贪心 SHA-256 比特级一致**的前提下，`spark-bench` 综合得分追回 **`+2.8%`**（单用户 **`+4.2%`**、8K 解码 **`+21.5%`**、长散文 `prose` **`+27.7%`**）；同时通过实机 A/B 验证确认 V2.2 的 `nvfp4_weight_only` MLP/fc + `fp8_per_block` 注意力草稿量化在 `k=12` 下优于全 `fp8_per_block` 草稿方案（代码生成 `100.88` vs `88.48 tok/s`，思考推理 `97.15` vs `93.37 tok/s`）。
-- **Surgical V2.3 Golden（`NUM_EXPERTS_PER_TOK=12`）：** 通过 vLLM 原生 `--hf-overrides` 进行测试期 MoE Top-K 扩容（`k=8 -> 12` plain）。全量 **180 题四套件 R2 质量审计**总通过率从 `146/180 (81.11%)` 跃升至 **`154/180 (85.56%)`**（`+4.44 pp`，`+11/-3`，McNemar `p=0.0574`），其中 **Suite 1 子代理与结构化任务大涨 `+14.0 pp`**（`1b_ifeval_constraints` `+26.7 pp`、`1c_batch_classify` `+20.0 pp`），**Suite 3 长上下文达 `97.8%`**；180 题累计耗时仅比 V2.2 增加 `+6.0%`（仍比官方 Stock vLLM 快 `1.76×`）。详见 [`docs/surgical-v23-upgrade-report.zh-CN.md`](docs/surgical-v23-upgrade-report.zh-CN.md)。
-- **Surgical V2.2 Golden（`qwen4-surgical-v2.2:golden`，`0011` 补丁）：** 将容器线程绑定至 GB10 的 10 颗 3.90 GHz Cortex-X925 性能核（`--cpuset-cpus="5-9,15-19"`），并对 5 层 DFlash2 草稿模型本体做目标无损在线量化（`mlp/fc -> nvfp4_weight_only`，`self_attn -> fp8_per_block`），带来短文本 `+6.6%`、8K 解码 `+15.2%` 提速与 `+1.73 GiB` 额外可用内存，且保持 `3/3` 贪心 SHA-256 比特级一致。详见 [`docs/surgical-v22-tuning-report.md`](docs/surgical-v22-tuning-report.md)。
-
-### Surgical V2.1 Gold 的核心增量
-1. **质量优先 Golden 校准配置（`knob_c`）：** 关闭有损的 `T2-1` Dense/lm_head 量化（`QWEN4_T21_HYBRID_DENSE=""`），使全部 160 层稠密层（`shared_expert`、`gdn`、`qsa`）与 248K 词表 `lm_head` 保持原生 **BF16**——**100% 消除** R1 事实/格式 KL 回归，同时相对官方 Stock vLLM 保持 **2.01× 解码加速**。
-2. **Packed Mamba 多检查点前缀缓存（`0009`）：** 采用 `PACKED_BLOCK_SIZE=1024`、`MIN_MAMBA_STATES=4`，配合 `FP8` KV Cache + `FP8` Indexer KV + `float16` Mamba SSM 状态，在 **1M 上下文**下实现 **~396 万 tokens KV 容量**（`3.78×` 满长并发）且 **Swap 增长 0.00 MiB**。
-3. **GB10 `sm_121a` 原生算子与外科手术级修复：**
-   - `O1` 原生 `sm_121a` W8A16 TensorCore 解码 MoE 算子（`kernels/moe_w8a16_sm121.cu`）
-   - `T2-2` 原生 `sm_121a` FP8 TC Prefill MoE 算子（`kernels/moe_fp8_prefill_sm121.cu`）
-   - `O6` 原生 `sm_121a` DFlash2 融合上下文 KV 追加算子（`kernels/dflash2_sm121.cu`）
-   - `qsa.py` 针对 GB10 `sm_121` 的 SM120 家族识别修复（`0008`）与调度器异步前瞻修复（`0010`）
-4. **形式化证明与端到端质量审计体系：**
-   - **7 项 Z3 形式化不变量证明**（`tests/proofs/test_i1..i7`，25/25 全部通过）
-   - **历史 Bug 回归测试（`B1..B13`）** + **GPU/运行时模糊测试与 `compute-sanitizer` 内存越界检查（`I8..I14`）**
-   - **`spark-llm-bench`（`bench/`）：** R1 Top-5 KL 散度显微镜探针、R2 180 题四大套件质量审计、确定性多模态测试素材生成脚本，以及 A/A、A/B 硬件遥测评测框架。
+> **强烈建议先读这篇完整故事：** [**从原版 Stock vLLM 到 Surgical V2.31 —— 第一性原理演进路线图 →**](docs/roadmap-v1-to-v231.zh-CN.md)
 
 ---
 
-## 实测性能与质量审计对比（`1× NVIDIA DGX Spark GB10`）
+## 为什么会有这个仓库？（写给未来的自己，也写给刚起步的 Vibe Coder）
 
-在 NVIDIA GB10（`sm_121a`，121.6 GiB 统一内存）上，以 **`max_model_len = 1,048,576`（1M 上下文）** 与官方 `vllm/vllm-openai:qwen4`（`stock_gold`）同台实测：
+这是我在 GitHub 上的第一个真正意义上的工程仓库 (`Repository`)。把这套引擎开源出来，有两个目的：
 
-### Surgical V2.1 → V2.2 → V2.3 → V2.31 Golden 演进实测（`1× GB10`，锁定 `1,989 MHz`）
+1. **如果你手里也有一台 NVIDIA DGX Spark：** 你可以直接克隆部署一套稳如磐石、支持 **100 万词元上下文 (`1M Token Context`，约一万页书)** 与图文/PDF/视频多模态 (`Multimodal`) 的 [`Qwen4-35B-A3B-FP8`](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8) 本地服务。它比开箱即用的官方原版 `vLLM` **快近 2 倍**、对话记忆容量 (`KV Cache Capacity`) **大 3 倍**（约 `396 万` tokens，**零磁盘交换 `0 Swap`**），并且在 180 道真实日常与智能体 (`Agent`) 任务上**答得比官方默认更准**（`85.56%` vs `81.67%`）。
+2. **如果你好奇「我们是怎么一步步走到这里的」：** 这个仓库完整记录了从 `V1` 到 `V2.31` 的每一次推演、每一次方向转折 (`Pivot`)、每一次失败证伪和背后的**第一性原理工程思维 (`First-Principles Engineering Mindset`)**。全文刻意避开晦涩的学院派黑话，用没有计算机、数学或大模型底层背景的普通人也能读懂的语言写成（关键术语均附中英对照）——好让几个月或几年后的自己回头翻看时，依然能清晰记起每一步为什么要这么做。
 
-基于 `spark-bench`（`--short-runs 5 --long-runs 3 --thinking off`，同路径远程 E2E）与全量 **180 题四套件 R2 自动质量审计**（`bench/quality_runner.py --suite all`）：
+### 从「不带脑子照抄开源仓库」到拥有自己的「JeffAI Lab」
 
-| 关键指标 | 官方 Stock vLLM (`k=8`) | Surgical V2.1 Gold (`k=8`) | Surgical V2.2 Golden (`k=8`) | Surgical V2.3 (`k=12`) | **Surgical V2.31 Golden (`k=12`，当前默认)** |
+几个月前，我几乎没有任何计算机科学、高等数学或大模型系统背景，只是刚开始尝试用 AI 靠直觉编程 (`Vibe Coding`) 做点迷你俄罗斯方块小游戏。
+
+刚拿到 DGX Spark 想玩本地大模型 (`Local AI`) 时，我的做法完全是「不带脑子直接抄」：打开 GitHub，找到 **[Mia's AI Lab (`MiaAI-Lab`)](https://github.com/MiaAI-Lab)** 的推理引擎（`TensorFold`）和监控面板（`sparkDash`），无脑跑脚本能动就行。**在这里必须特别致敬 [Mia's AI Lab](https://x.com/MiaAI_lab)** —— 对当时的我来说，Mia 就像远方的导师和灯塔 (`Lighthouse`)，让我第一次看见这台安静的小桌面超算到底有多大潜力。
+
+而今天，站在那束灯塔的光亮之上，我也拥有了自己的小小 **「JeffAI Lab」**：
+- 不再黑盒套用别人的监控，而是自己动手写了零外部依赖、经典 NeXTSTEP 工作站风格的集群监控面板：**[`jeff-defuser/dgx-spark-monitor`](https://github.com/jeff-defuser/dgx-spark-monitor)**。
+- 搭建了双机对照测试标尺（`spark-llm-bench`），并与 AI 工程搭档（**Gemini Neon** 与 **Gemini Carbon**）一起，从底层一刀一刀改出了这套定制推理引擎。
+
+发这个仓库不是为了炫技，更不是为了去 X 或 Reddit 上参加那种「谁的 `tok/s`（每秒吐字数）截图数字更大」的虚荣比赛。脱离了真实工作负载——万页长书、严格 JSON 格式的代码子代理 (`Subagent`)、图表/PDF/视频理解，以及零固态硬盘卡顿——光秃秃的 `tok/s` 数字毫无意义。我们的原则非常清晰：**永远把回答质量 (`Quality`) 放在第一位，同时顺应硬件物理天性、坦诚向整个开源社区学习，去拿真正经得起实战的性能提升。**
+
+---
+
+## 两分钟白话科普：读懂这套引擎只需 5 个物理常识
+
+不需要任何计算机学位，只要理解下面 **5 个物理事实**，你就看懂了本仓库 **95%** 的设计决策：
+
+1. **统一内存 (`Unified Memory` —— CPU 和 GPU 住在同一间 128 GB 大客厅里)：**
+   云端大型服务器显卡（如 H100）有两个物理隔离的房间：CPU 内存 (`Host RAM`) 和超高速 GPU 显存 (`VRAM`)。而你的 DGX Spark (`GB10`) 把 CPU 和 GPU 放进了**同一间共享的 128 GB 房间**。许多为云端服务器编写的软件习惯「把数据从 GPU 卸载到 CPU 内存 (`CPU Offload`) 来省显存」——这在 DGX Spark 上等于**在同一间客厅里把同一个大箱子复制成两份摆在左右两边**，白白浪费十几 GB 空间。
+2. **内存带宽受限 (`Memory-Bandwidth Bound`, `273 GB/s` —— 脑子转得飞快，但门口走廊很窄)：**
+   GB10 芯片做数学题的速度极快，但负责把模型参数 (`Model Weights`) 从内存搬进计算核心的那条走廊，每秒只能通过 `273 GB` 数据（而工作站或云端大卡高达 `1,800–3,350+ GB/s`）。在 1 到 8 个用户/智能体日常使用时，芯片 **90% 的时间根本不是在算数，而是在等搬运工把参数从走廊搬进来**。少搬一个字节、少跑一趟冤枉路，吐字就快一分。
+3. **混合专家模型 (`MoE, Mixture of Experts` —— 256 位专科医生，每写一个字只叫醒几位)：**
+   `Qwen4-35B-A3B` 总共有 350 亿参数，但它的 40 层网络里，每层其实坐着 **256 位小型专科专家 (`Routed Experts`)**。默认情况下，每写一个词，路由器 (`Router`) 只挑出 **8 位专家**发言（仅激活约 30 亿参数，`A3B`）。到了 V2.3 版本我们发现：在运行期改成每写一个词叫醒 **12 位专家**，会让模型在复杂指令和代码任务上明显更聪明。
+4. **推测解码 / 快速草稿员 (`Speculative Decoding / DFlash2 Drafter` —— 小助手先猜 7 个词，大脑一次批改)：**
+   为了吐出 **1 个词**就把几十亿参数从窄走廊搬运一趟太亏了。如果我们配一个只有 `0.8 GB` 的超轻量「速记小助手」(`DFlash2`)，让它一口气先往后猜 **7 个词**，再让 350 亿参数的主脑**只跑一趟走廊就同时批改完这 7 个词**——写字速度直接翻倍，而且主脑批改标准一丝不苟，最终质量 **100% 无损**。
+5. **为什么要写原生 GPU 算子 (`Native CUDA / C++ / PTX Kernels`)？一个非程序员怎么可能写得出来？**
+   高层 Python 框架就像隔着三个翻译点菜，用的还是给云端巨型厨房写的通用菜谱，每做一步都要多跑好几趟冰箱（读写主内存）。而原生 `CUDA / PTX` 算子 (`Kernel`) 是直接用 GB10 芯片的母语方言 (`sm_121a`) 对硬件说话：跑一趟冰箱就把整盘菜端齐，排好共享操作台 (`Shared Memory`) 让 32 只手绝不撞车。两年前，写零寄存器溢出 (`Zero Register Spills`) 的底层 GPU 汇编只能靠资深系统工程师；但今天，只要人类守住第一性原理、提出正确的质疑并握紧严格的测试标尺，像 **Gemini Neon** 这样的智能 AI 工程搭档就能让底层算子手术变得完全触手可及——这也是这趟 DIY 之旅最大的收获之一。
+
+---
+
+## 从原版 vLLM 到 Surgical V2.31 的演进全景图
+
+下面每一个版本，都源于我们在真机上撞到的一堵墙、向开源前辈或论文坦诚借来的灵感，以及把不合物理规律的点子果断扔掉的取舍。  
+*（包含所有失败实验与思考细节的完整十章故事，请读：**[`docs/roadmap-v1-to-v231.zh-CN.md`](docs/roadmap-v1-to-v231.zh-CN.md)**）*
+
+| 演进阶段 | 灵感与开源来源 | 第一性原理思考与关键动作 | 实测收获 |
+|---|---|---|---|
+| **第 0 步：先造标尺** | 双胞胎 Spark + MiaAI Lab `TensorFold` | 没有准尺子，调优全是玄学。双机同跑锁定系统误差 `±1.8%` 并校验答案哈希指纹 (`SHA-256`)；看到 `TensorFold` 飞快而原版 vLLM 仅 `~36 tok/s`，确认慢在默认软件而非硬件。 | 建立可信 `50/50` 评测尺（单聊 + 8 智能体并发） |
+| **第 1 步：拧官方旋钮** | 14 套配置横评（零代码改动） | 修正 4 个云端假设：关掉统一内存双倍占座 (`cpu_offload=false`)、放开阅读批次 (`16K`)、切换小批量省带宽算法 (`W8A16 Marlin`)、调优原厂猜词步数 (`MTP=2`)。 | 综合分 `+42.5%`，**白省 `13.5 GiB` 内存**，摸到纯参数天花板 |
+| **第 2 步：Surgical V1** | 移植 `TensorFold` 的草稿器思路 (`RadixArk DFlash2`) + vLLM PR | 外科手术式把 `TensorFold` 最强的 7 词草稿助手 (`DFlash2`) 嫁接到 vLLM 上，并加上按并发人数自动换挡的变速箱 (`7 → 4 → 3`)；从失败实验确立铁律：**绝不压缩草稿员自己的记忆 (`Draft KV`)**。 | **8K 吐字翻倍** (`112 tok/s`)，多轮热追问从 `536` 砍到 **`147 ms`** |
+| **第 3 步：1M 实战大考** | 告别 X/Reddit `tok/s` 虚荣跑分；`yanauto Heretic` | 撑不住一万页书 (`1M` tokens) 的高字速毫无意义。把 4 个 Mamba 记忆检查点紧凑打包进每 `1,024` 词页中；用硬链接 (`Hardlinks`) 做出只改 26 个 `BF16` 张量的无损 `splice/` 覆盖层。 | **零 Swap** 通关 `1M` + PDF/视频大考（对手爆内存死机） |
+| **第 4 步：Surgical V2** | 开源互助的力量：[`sfxnz`](https://github.com/sfxnz/Qwen4-35B-A3B-FP8-vLLM-DGX-Spark) + 原生 `sm_121a` CUDA | 占 9 个分片的超大词组字典不再占内存，改为从 NVMe 固态盘按需直读 (`O_DIRECT Linux AIO`，绕过系统重复缓存)；编写 GB10 原生 GPU 算子并把预编译块落盘缓存。 | **释放 `~20 GiB` 内存**，记忆池扩至 `412 万` tokens，**`65 秒`**热启动（仅 `30W`） |
+| **第 5 步：代码瘦身与数学证明** | Poteto 提示词哲学（*砍掉 50% 代码、锁死历史 Bug*）+ `Z3` | 狠心删掉冗余旧代码，把 13 个历史坑 (`B1..B13`) 写成永久回归锁，并用微软 `Z3` 定理证明器 (`Theorem Prover`) 对 7 条底层内存与数学规则 (`I1..I7`) 做严密形式化证明。 | **生产代码狂砍 `-63.8%`**，`0` 寄存器溢出，`25/25` 数学证明全过 |
+| **第 6 步：Surgical V2.1 Gold** | `sfxnz` KL 线索 + **我的主力机/子代理铁律** | **质量永远优先于 `tok/s`。** 上线前打造「大脑显微镜」(`KL-Divergence Microscope` + 180 题真实日常与子代理测试)，抓出压缩稠密主干层 (`T2-1`) 会破坏严格 JSON 输出。果断默认**关闭 `T2-1`** (`knob_c`)。 | 主动放弃 `95 → 83 tok/s`，换来事实与格式错误 **100% 清零** |
+| **第 7 步：Surgical V2.2 Golden** | 开源再次获胜：[`Djordje-Stojanovic`](https://github.com/Djordje-Stojanovic/dgx-spark-inferencetune) | 跳出 GPU 看整颗芯片：发现 Linux 把引擎调度到了 GB10 的 10 颗慢速能效核上！绑核到 10 颗 `3.9 GHz` `Cortex-X925` 大核 + **仅给草稿小助手瘦身**（对 35B 主脑输出 100% 比特级无损）。 | 短对话 `+6.6%`、**8K 提速 `+15.2%`**、**再省 `+1.73 GiB` 内存** |
+| **第 8 步：Surgical V2.3 Golden** | 学术论文 (Ebing & Glavaš, EMNLP 2026) + [`namastex888`](https://github.com/sgl-project/sglang/issues/57122) | 基于 `273 GB/s` 统一内存实测每词唤醒 `8 / 12 / 16` 位专家：`16` 挤爆走廊带宽被淘汰，**`12` (`k=12` plain)** 正中甜点！脑子更清楚后犹豫绕路减少 `-19%`！ | 180 题总分 **`81.1% → 85.6%`**（子代理暴涨 **`+14%`**，反超官方原版！） |
+| **第 9 步：Surgical V2.31 Golden** | **Gemini Carbon** 的上线后代码审查 (`Code Review`) | Carbon 审查发现自研 `O1` CUDA 算子里写死了 `8` 专家，导致 `k=12` 下静默报错回退到慢速通用算子！将 `O1` 扩展支持动态 `1..16` 专家并放宽批量上限至 `MAX_M=20`。 | 比特级无损追回 **8K 解码 `+21.5%`** 与**长文散文 `+27.7%`** 速度 |
+
+---
+
+## 真机实测成绩单（`1× NVIDIA DGX Spark GB10`）
+
+在完全相同的 GB10 硬件（锁定 `1,989 MHz` 频率）与 **`1,048,576`（1M 百万词元上下文）** 配置下，将官方原版 `vllm/vllm-openai:qwen4` 与我们各代引擎同台实测（涵盖 `spark-bench` 速度测试与 **180 道真实日常 + 子代理自动质量审计**）：
+
+| 日常真正关心的指标 | 官方原版 Stock vLLM (`k=8`) | Surgical V2.1 Gold (`k=8`) | Surgical V2.2 Golden (`k=8`) | Surgical V2.3 (`k=12`) | **Surgical V2.31 Golden (`k=12`，当前默认)** |
 |---|---:|---:|---:|---:|---:|
-| **`spark-bench` 50/50 速度得分（V2.2 = 100）** | — | `97.7` | **`100.0`** | `87.3` *(loop 90.6)* | **`89.8`**（较 V2.3 `+2.8%`） |
-| **单用户短文本 (`c=1`) 解码速度** | — | `64.02 tok/s` | **`68.22 tok/s`** | `56.52 tok/s` | **`58.75 tok/s`**（较 V2.3 `+3.9%`） |
-| **单用户长文本 (~8K, `c=1`) 解码速度** | — | `64.42 tok/s` | **`74.18 tok/s`** | `44.84 tok/s` | **`54.50 tok/s`**（较 V2.3 `+21.5%`） |
-| **多智能体并发 (`c=4` / `c=8`) 聚合吞吐** | — | `118.48 / 158.61 tok/s` | **`118.56 / 160.50 tok/s`** | `109.30 / 139.26 tok/s` | **`110.49 / 141.95 tok/s`** |
-| **高负载最低可用内存 / Swap 增长** | `16.62 GiB / 1,210 MiB` | `22.58 GiB / 0.0 MiB` | **`24.31 GiB / 0.0 MiB`** | `23.49 GiB / 0.0 MiB` | **`23.84 GiB / 0.0 MiB`** |
-| **R2 180 题程序自动评测总通过率** | `147/180 (81.67%)` | `146/180 (81.11%)` | `146/180 (81.11%)` | **`154/180 (85.56%)`** | **`154/180 (85.56%)`** *(3/3 比特级一致)* |
-| **R2 Suite 1：子代理与强约束 (`N=50`)** | `29/50 (58.0%)` | `28/50 (56.0%)` | `28/50 (56.0%)` | **`35/50 (70.0%)`** | **`35/50 (70.0%)`** (**`+14.0 pp`**) |
-| **R2 Suite 3：长上下文 20K–164K (`N=45`)** | `43/45 (95.6%)` | `43/45 (95.6%)` | `43/45 (95.6%)` | **`44/45 (97.8%)`** | **`44/45 (97.8%)`** |
-| **R2 180 题 Glitch 数 / 总输出 Tokens** | `5` / `41,407` | `4` / `41,280` | `4` / `41,280` | **`3` / `40,011`** | **`3` / `40,011` (`-3.1%`)** |
-| **R2 180 题真实累计请求耗时** | `2,295.3 s` | `1,231.8 s` | `~1,231.8 s` | `1,306.0 s` | **`≤1,306.0 s`**（较 Stock 快 **`1.76×+`**） |
+| **180 题真实工作总准确率** | `147/180 (81.67%)` | `146/180 (81.11%)` | `146/180 (81.11%)` | **`154/180 (85.56%)`** | **`154/180 (85.56%)`** *(逐字比特级一致)* |
+| **子代理 JSON 与严格指令遵守 (`N=50`)** | `29/50 (58.0%)` | `28/50 (56.0%)` | `28/50 (56.0%)` | **`35/50 (70.0%)`** | **`35/50 (70.0%)`** (**大涨 `+14.0 pp`**) |
+| **20K–164K 长文档事实追踪 (`N=45`)** | `43/45 (95.6%)` | `43/45 (95.6%)` | `43/45 (95.6%)` | **`44/45 (97.8%)`** | **`44/45 (97.8%)`** |
+| **跑完 180 道真题的真实总耗时** | `2,295.3 秒` | `1,231.8 秒` | `~1,231.8 秒` | `1,306.0 秒` | **`≤1,306.0 秒`**（比官方原版**快 `1.76 倍+`**） |
+| **单人短对话吐字速度 (`c=1 Decode`)** | `~36–41 tok/s` | `64.02 tok/s` | **`68.22 tok/s`** | `56.52 tok/s` | **`58.75 tok/s`**（较 V2.3 `+3.9%`） |
+| **单人 ~8K 长文吐字速度 (`c=1 Decode`)** | `~47 tok/s` | `64.42 tok/s` | **`74.18 tok/s`** | `44.84 tok/s` | **`54.50 tok/s`**（较 V2.3 **`+21.5%`**） |
+| **4 / 8 智能体团队并发总吞吐 (`c=4 / c=8`)** | `74.8 / 97.9 tok/s` | `118.5 / 158.6 tok/s` | **`118.6 / 160.5 tok/s`** | `109.3 / 139.3 tok/s` | **`110.5 / 142.0 tok/s`** |
+| **活跃对话记忆池容量 (`@ 1M` 上下文)** | `128 万 tokens` | `396 万 tokens` | **`396 万 tokens`** | `396 万 tokens` | **`396 万 tokens`（原版的 `3.08 倍`）** |
+| **高负载剩余空闲内存 / Swap 磁盘溢出** | `16.6 GiB / +1,210 MiB` | `22.6 GiB / 0.0 MiB` | **`24.3 GiB / 0.0 MiB`** | `23.5 GiB / 0.0 MiB` | **`23.8 GiB / 0.0 MiB`（零 Swap）** |
 
-### 为什么 Surgical V2.3 纸面速度「全面变慢」，但这恰恰是我们的目标
+### 为什么 V2.31 (`k=12`) 纸面 `tok/s` 比 V2.2 (`k=8`) 慢一点，却反而更值得作为默认配置？
 
-单看上面的 `spark-bench` 纯速度表，从 V2.2 (`k=8`) 升到 V2.3 (`k=12`) 似乎是一次「倒退」：单流短文本解码下降 `-11%` 至 `-17%`，8K 无思考解码下降 `-29%` 至 `-40%`，`c=4`/`c=8` 多并发也下降 `-8%` 至 `-13%`。
+如果只盯每秒吐字数，V2.2（`68.2 tok/s`）看起来比 V2.31（`58.8 tok/s`）更「快」。但我们刻意把 `k=12` 设为默认，原因很实在：
 
-这正是我们**有意为之的工程取舍**，也完全延续了本项目一贯的 **「质量优先（Quality-First）」** 原则（正如 V2.1 Gold 宁愿关闭有损的 `T2-1`、放弃 `95 → 83 tok/s`，也要把事实与格式回归清零）：
-
-1. **一次做对，远胜于更快地答错：** 每个 token 激活 12 个路由专家（路由容量 `+50%`）后，全量 180 题 R2 自动评测总通过率从 `81.11%` 跃升至 **`85.56%`**（`+4.44 pp`，反超官方 Stock vLLM），**Suite 1 子代理与强约束任务大涨 `+14.0 pp`**（`1b_ifeval_constraints` `+26.7 pp`、`1c_batch_classify` `+20.0 pp`），24 题编码/数学/工具评测集从 `20/24` 提升至 **`24/24 (100%)`**。在真实 Agent 工作流里，少一次格式出错或返工重试，节省的墙钟时间远超每 token 几毫秒的带宽开销。
-2. **思考更短、输出更凝练，抵消了大部分带宽税：** 单步表征更充分后，模型在推理中的犹豫与绕路明显减少。24 题思考推理集中，平均输出 token 缩短 **`-19.0%`**，端到端总耗时反比 V2.2 **快 `-7.4%`**（`130.89 s` vs `141.34 s`）；全量 180 题 R2 审计中，日常与多模态输出缩短 `-7.4%` 至 `-9.9%`，真实累计耗时仅比 V2.2 多 **`+6.0%`**（仍比官方 Stock vLLM 快 **`1.76×`**）。
-3. **速度与质量随时一键切换、零锁定：** V2.2 (`k=8`) 与 V2.3/V2.31 (`k=12`) 共用同一套容器栈。日常编码、深度推理与 Agent 调度保持默认 `NUM_EXPERTS_PER_TOK=12`；如需纯吞吐压测或大批量非思考生成，传入 `NUM_EXPERTS_PER_TOK=8` 即可无缝切回 V2.2。
-4. **为什么 `spark-bench` 的 8K 单题显示「慢了 40%」，而真实 20K–164K 长文本仅慢 `4.1%`：** `spark-bench` 中的 `single_long` 仅由同一道重复 24 份相同代码的合成题目（`HybridScheduler.step()`，`--thinking off`）组成。实测原始数据显示，V2.3 在该题上的单步验证延迟（`ITL p50`）仅从 `47.4 ms` 增至 `54.1 ms`（`+14.2%`，完全符合专家带宽比例），表观字速下降只是因为 `k=12` 在这一道题上改变了排版结构，使 DFlash2 草稿接受长度从 `~3.5` 降到了 `~2.4 tok/step`。在同样 ~8K 长度的 `prefix_cache` 测试中，V2.3 达到 `63.83 tok/s`（仅 `-10.5%`）；而在更有代表性的 **R2 Suite 3 全量 45 道 20K–164K 超长上下文评测**中，V2.3 平均解码速度为 **`72.42 tok/s`**（对比 V2.2 的 **`75.49 tok/s`，实际仅慢 `4.1%`**），且通过率升至 **`44/45 (97.8%)`**（32K、64K、128K/164K 三档均为 `100%`）。
-
-> **V2.1 质量基线校准对比（`V2.1 Gold` vs `Stock` 与 `T2-1 开`）：**
-
-| 关键指标 | 官方 Stock vLLM (`stock_gold`) | Surgical V2 默认 (`T2-1` 开) | **Surgical V2.1 Gold (`knob_c`)** |
-|---|---:|---:|---:|
-| **全套件洁净平均解码速度** | 41.23 tok/s | 95.10 tok/s | **83.07 tok/s (2.01×)** |
-| **日常写作与翻译 (Suite 2) 吞吐 / TTFT P50** | — | — | **58.11 tok/s / 153.5 ms** |
-| **长上下文 (16K–164K) 解码速度** | — | — | **75.49 tok/s** |
-| **GPU KV Cache 容量（@ 1M 上下文）** | 1,284,350 tok (1.22×) | 4,175,975 tok (3.98×) | **3,960,858 tok (3.78×)** |
-| **高负载最低可用内存 (`MemAvailable_min`)** | 16.62 GiB | 20.27 GiB | **21.71 GiB** |
-| **高负载 Swap 增长量** | 1,209.85 MiB | 32.98 MiB | **0.00 MiB** |
-| **R1 Top-5 Forward KL 均值（相对 Stock）** | 基线 | 0.04730 nats | **0.03031 nats** |
-| **R1 事实 + 格式错误数（`N=70`）** | 0 | 3 (1 事实 + 2 格式) | **0（100% 清零）** |
-| **R2 严重异常/死循环数（`N=180`）** | 1（重复死循环） | 0 | **0** |
-| **R2 四大套件总通过率（`N=180`）** | 80.00% (144/180) | 81.11% (146/180) | **78.89%（McNemar p=0.824，统计持平）** |
-
-> **为什么 V2.1 Gold 默认关闭 `T2-1`？** 通过 R1 KL 散度显微镜消融实验，我们精准定位到 `MXFP8 dense`（`shared_expert,gdn,qsa`）与 `FP8 lm_head` 贡献了总 KL 偏移的 35.9%，并直接导致全部 3 例事实/格式回归（`r1_json_14`、`r1_json_08`、`r1_think_06`）以及 Suite 1 JSON/Subagent 8.0 pp 下滑。将稠密层和 `lm_head` 恢复为原生 `BF16`（`QWEN4_T21_HYBRID_DENSE=""`）后，所有实质性错误 100% 清零，同时保留 **2× 解码吞吐**、**3× KV 容量** 与 **0 MiB Swap 增长**。  
-> 完整消融矩阵（`stock_gold`、`surgical_u0`、`surgical_u1`、`knob_a`、`knob_b`、`knob_c`、`knob_cb`）请阅读 [`docs/quality-audit-report.zh-CN.md`](docs/quality-audit-report.zh-CN.md)。
+1. **一次做对，远胜于飞快地答错重来：** 每写一个词多请 4 位专家会诊（`8 → 12`，专家容量 `+50%`），让子代理严格格式与分类准确率暴涨 **`+14 个百分点`**（`56% → 70%`），24 题代码/数学/工具调用测试从 `20/24` 直接拉满到 **`24/24 (100%)`**。真实写代码或跑 Agent 时，少一次工具调用格式报错，省下的重试时间远超每秒几个 token 的差距。
+2. **脑子更清楚，废话和犹豫就更少：** 单步拿到的专家知识更充分后，模型在 `<think>` 思考过程里的反复纠结明显减少（在 24 题推理测试中平均输出缩短 **`-19%`**，虽然每秒字速略慢，**掐秒表算总完成时间反而比 V2.2 快了 `7.4%`！**）。而在全部 45 道真实 20K–164K 超长文档任务中，V2.3/V2.31 平均吐字速度达 `72.4 tok/s`，相比 V2.2 的 `75.5 tok/s` **仅差 `4.1%`**。
+3. **一行命令随时切换，零锁定：** 两种模式在同一个镜像里。日常主力思考与 Agent 协作保持默认 `k=12`；需要极致原始吐字速度时，加个环境变量 `NUM_EXPERTS_PER_TOK=8` 就能秒切回 V2.2 模式。
 
 ---
 
-## 快速开始
+## 快速上手（5 步跑起来）
 
-### 1. 环境要求
-- **硬件：** NVIDIA DGX Spark（GB10，`sm_121a`，128 GB 统一内存），例如 ASUS Ascent GX10、MSI EdgeXpert、NVIDIA DGX Spark FE。
-- **软件：** Docker + NVIDIA Container Toolkit（`--gpus all`）、CUDA 13.x 驱动（`580+`），以及 `huggingface-cli` 用于下载权重。
-- **磁盘空间：** `Qwen4-35B-A3B-FP8` 约 35 GB + `Qwen4-35B-A3B-Dflash2` 约 1 GB。
+### 1. 环境准备
+- **硬件：** 1 台 NVIDIA DGX Spark（`GB10 / sm_121a`，128 GB 统一内存 `Unified Memory`）—— 如 ASUS Ascent GX10、MSI EdgeXpert 或 NVIDIA DGX Spark 官方版。
+- **软件：** Ubuntu Linux + Docker + NVIDIA Container Toolkit（`--gpus all`）、CUDA 13.x 驱动（`580+`）及 `huggingface-cli`。
+- **磁盘空间：** 主模型 `Qwen4-35B-A3B-FP8` 约 `35 GB` + 快速草稿模型 `DFlash2` 约 `0.8 GB`。
 
-### 2. 下载主模型与 DFlash2 草稿模型权重（均为 Apache-2.0）
+### 2. 下载主模型与快速草稿模型权重（均为 Apache-2.0 开源协议）
 ```bash
 export MODELS_DIR="${HOME}/models"
 mkdir -p "${MODELS_DIR}"
 
-# 主模型（约 35 GB）
+# 35B FP8 主模型权重（约 35 GB）
 huggingface-cli download Qwen/Qwen4-35B-A3B-FP8 \
   --local-dir "${MODELS_DIR}/Qwen4-35B-A3B-FP8"
 
-# DFlash2 推测解码草稿模型（约 0.8 GB，Apache-2.0）
+# 5 层轻量 DFlash2 草稿助手权重（约 0.8 GB）
 huggingface-cli download RadixArk/Qwen4-35B-A3B-Dflash2 \
   --local-dir "${MODELS_DIR}/Qwen4-35B-A3B-Dflash2"
 ```
 
-### 3. 构建 Docker 镜像
-基于 `vllm/vllm-openai:qwen4`，自动应用 10 个外科手术补丁（`0001..0011`）、AOT 预编译 4 个原生 `sm_121a` CUDA 扩展与 `ple_aio_native.so`，并执行构建期不变量自检：
+### 3. 构建 Surgical V2.31 Golden 容器镜像 (`Docker Image`)
+基于官方 `vllm/vllm-openai:qwen4`，打入 10 个外科手术补丁（`0001..0011`），预先编译 (`AOT Compile`) 全部 4 个 GB10 `sm_121a` 原生 CUDA 算子与 C11 `O_DIRECT` 闪存读取库，并执行构建期安全自检：
 ```bash
 git clone https://github.com/jeff-defuser/Qwen4-DGX-Spark-Surgical-V2.31-Golden.git
 cd Qwen4-DGX-Spark-Surgical-V2.31-Golden
@@ -131,99 +134,127 @@ cd Qwen4-DGX-Spark-Surgical-V2.31-Golden
 docker build -t qwen4-surgical-v2.31:golden .
 ```
 
-### 4. 启动 Surgical V2.31 Golden
+### 4. 一键启动引擎
 ```bash
-# 默认 V2.31 Golden 配置（k=12 plain、O1 W8A16 top_k=12 MAX_M=20、全 BF16 dense+lm_head、T2-2/O6 原生算子、DFlash2 k=7 动态 K + 草稿本体量化、X925 大核绑核、1M 上下文）
+# 默认启动：Surgical V2.31 Golden（质量优先 k=12 专家、1M 上下文、原生 sm_121a 算子、大核绑核）
 MODELS_DIR="${HOME}/models" ./scripts/launch.sh
 
-# 可选：切换回 V2.2 Golden (k=8) 获取最高纯解码吞吐
+# 可选：一键切换 V2.2 极速模式（k=8 专家）—— 无需重新构建镜像！
 NUM_EXPERTS_PER_TOK=8 MODELS_DIR="${HOME}/models" ./scripts/launch.sh
 
-# 优雅停止（等待活跃请求排空并释放 GPU 租约）
+# 优雅停止（等待进行中的请求完成并释放 GPU 租约锁）
 ./scripts/stop.sh
 ```
 
-> **首次启动说明：** 首次启动时 CuTeDSL 会编译 54 个预热算子单元并持久化缓存到 `~/.cache/qwen4-surgical-v2-jit/cutedsl`，后续重启可直接命中磁盘缓存大幅缩短冷启动时间。
+> **首次启动提示：** 第一次启动时，引擎会编译 54 个底层 GPU 预热模块并自动保存到 `~/.cache/qwen4-surgical-v2-jit/cutedsl`（仅首次需约 4–5 分钟）。之后每次重启直接复用磁盘缓存，**约 65 秒即可就绪**。
 
-### 5. 验证 OpenAI 兼容接口
+### 5. 发送测试请求
 ```bash
 curl -sS http://127.0.0.1:8000/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
     "model": "Qwen4-35B-A3B-FP8",
-    "messages": [{"role": "user", "content": "用三点简述统一内存架构对 MoE 大模型推理的优势。"}],
+    "messages": [{"role": "user", "content": "请用三句大白话解释什么是统一内存（Unified Memory）。"}],
     "reasoning_effort": "high",
     "max_tokens": 256
   }'
 ```
 
-> **重要提示 — Qwen4 `reasoning_effort` 参数规范：**  
-> 合法取值：**`none`**（或 `off`）、**`low`**、**`high`**（推荐默认）、**`xhigh`**。  
-> 非法取值（返回 `HTTP 400`）：**`minimal`**、**`medium`**、**`max`**。请勿将客户端默认思考强度配置为 `medium`！
+> **新手必看防坑指南 —— `reasoning_effort`（思考力度）取值：**  
+> Qwen4 仅接受 **`none`**（或 `off`）、**`low`**、**`high`** *（推荐默认）*、**`xhigh`**。  
+> **传入 `medium`、`minimal` 或 `max` 会直接报错 `HTTP 400`！** 很多第三方编程工具默认发 `medium`，接入客户端前请务必改成 `high` 或 `low`（详见 [`docs/operations-guide.zh-CN.md`](docs/operations-guide.zh-CN.md)）。
 
 ---
 
-## 核心运行参数开关（`scripts/launch.sh`）
+## 常用运行期开关说明 (`scripts/launch.sh`)
 
-所有优化均支持通过环境变量独立开关，方便做 A/B 消融实验：
+每一项优化都做成了独立环境变量，方便你随时开关做自己的 A/B 对比实验：
 
-| 环境变量 | V2.31 Golden 默认值 | 说明 |
+| 环境变量 (`Env Variable`) | V2.31 默认值 | 大白话作用说明 |
 |---|---:|---|
-| `NUM_EXPERTS_PER_TOK` | `12` | **V2.3/V2.31 Golden 质量甜点（`k=12` plain）：** 自动传入 `--hf-overrides '{"text_config":{"num_experts_per_tok": 12}}'`。设为 `8` 可一键切回 V2.2 最高速度模式。 |
-| `QWEN4_O1_MOE_W8A16` / `QWEN4_O1_MAX_M` | `1` / `20` | **V2.31 原生 `sm_121a` W8A16 TensorCore 解码 MoE（`top_k=1..16`）：** 覆盖 `c=1..4` DFlash2 验证步（`M=1..20`），修复 V2.3 回退问题，单步省 `2.15–4.26 ms`。 |
-| `CPUSET_CPUS` | `5-9,15-19` | **V2.2 X925 大核绑核：** 避免 Linux EAS 将 `EngineCore` 与 `vllm-rs` 调度到 2.81 GHz Cortex-A725 小核。 |
-| `DRAFT_QUANT_CONFIG` | `mlp/fc: nvfp4, attn: fp8` | **V2.2 DFlash2 草稿本体在线量化（`0011`）：** 经 V2.31 实测在 `k=12` 下显著快于全 `fp8_per_block` 草稿方案（代码 `100.9` vs `88.5 tok/s`），单步草稿耗时 `-1.45 ms`。 |
-| `QWEN4_T21_HYBRID_DENSE` | `""` *（空）* | **Golden 质量优先核心开关：** 稠密层与 `lm_head` 全量保持原生 `BF16`。如需极致速度（~95 tok/s，KL 略升），可设为 `lm_head,shared_expert,gdn,qsa`。 |
-| `QWEN4_T22_PREFILL_MOE` | `1` | 原生 `sm_121a` FP8 TC Prefill MoE 算子（`min_m=2048`） |
-| `QWEN4_O6_DFLASH2_FAST` | `1` | 原生 `sm_121a` DFlash2 融合上下文 KV 追加算子 |
-| `SPEC_MODE` | `dflash2` | 推测解码模式：`dflash2` \| `mtp` \| `none` |
-| `DYNK_SCHEDULE` | `[[1,2,7],[3,4,4],[5,256,3]]` | 按并发 Batch Size 动态调整推测步数 K |
-| `DRAFT_LM_HEAD_QUANT` | `nvfp4` | DFlash2 草稿模型 `lm_head` 量化格式 |
-| `MAMBA_SSM_CACHE_DTYPE` | `float16` | 可设为 `float32`（`knob_cb`）使用全精度 FP32 Mamba 状态（约 377 万 KV tokens） |
-| `MAX_MODEL_LEN` | `1048576` | 1M 上下文窗口（`GPU_MEM_UTIL=0.75`、`KV_CACHE_DTYPE=fp8`、`INDEXER_KV_DTYPE=fp8`） |
-| `QWEN4_PLE_AIO` / `QWEN4_ODIRECT_LOAD` | `1` / `1` | 512 B `O_DIRECT` Linux AIO PLE 磁盘卸载 + 直读权重加载器 |
-| `QWEN4_CUTEDSL_DISK_CACHE` | `1` | CuTeDSL 算子持久化 AOT ELF 磁盘缓存 |
-| `UNCENSORED` | `0` | 设为 `1` 可挂载可选的 BF16 注意力 Splice 覆盖层（见 `splice/`） |
+| `NUM_EXPERTS_PER_TOK` | `12` | **每写一词唤醒几位专家：** `12` = V2.31 高智商默认模式；`8` = V2.2 最高原始字速模式。 |
+| `QWEN4_O1_MOE_W8A16` / `QWEN4_O1_MAX_M` | `1` / `20` | **自研 GB10 MoE 解码算子 (`O1`，支持 `1..16` 专家)：** 加速 1–4 并发及 7 词草稿批量核验（`M ≤ 20`）。 |
+| `CPUSET_CPUS` | `5-9,15-19` | **CPU 大核绑核 (`CPU Pinning`)：** 锁定在 GB10 的 10 颗 `3.90 GHz` Cortex-X925 性能大核上，避开 `2.81 GHz` 慢核。 |
+| `DRAFT_QUANT_CONFIG` | `mlp/fc: nvfp4, attn: fp8` | **主脑无损的草稿助手瘦身：** 只压缩 5 层小草稿助手的体积，每轮省时并多腾出 `1.73 GiB` 内存，主脑回答 100% 不变。 |
+| `QWEN4_T21_HYBRID_DENSE` | `""` *(关闭)* | **质量优先护盾 (`knob_c`)：** 让 160 层稠密主干网络与词表头保持原生 `BF16` 高精度，杜绝 JSON 格式与事实漂移。 |
+| `QWEN4_T22_PREFILL_MOE` | `1` | **自研 GB10 长文阅读算子 (`T2-2 Prefill Kernel`)：** 加速大段文档预填充阅读（`M ≥ 2048` tokens）。 |
+| `QWEN4_O6_DFLASH2_FAST` | `1` | **自研草稿上下文融合算子 (`O6`)：** 加速向 `DFlash2` 草稿助手写入历史上下文记忆。 |
+| `DYNK_SCHEDULE` | `[[1,2,7],[3,4,4],[5,256,3]]` | **推测解码自动变速箱 (`Dynamic-K`)：** 1–2 人并发猜 `7` 词，3–4 人降挡猜 `4` 词，5+ 人猜 `3` 词，防止人多堵车。 |
+| `MAX_MODEL_LEN` | `1048576` | **100 万词元上下文 (`1M Context`)**，配合 `FP8` 对话缓存 + `float16` Mamba 状态记忆（`GPU_MEM_UTIL=0.75`）。 |
+| `QWEN4_PLE_AIO` / `QWEN4_ODIRECT_LOAD` | `1` / `1` | **NVMe 闪存直通读取 (`O_DIRECT AIO`)：** 9 分片巨型词组字典不占内存按需直读，38 GB 主权重 ~14 秒加载且不污染系统缓存。 |
+| `QWEN4_CUTEDSL_DISK_CACHE` | `1` | **极速热启动磁盘缓存：** 把 54 个预热编译好的 GPU 算子存盘（重启从约 5 分钟缩短到约 65 秒）。 |
+| `UNCENSORED` | `0` | 设为 `1` 即可挂载可选的零拷贝 26 张量 `BF16` 注意力无损覆盖层（详见 [`splice/README.zh-CN.md`](splice/README.zh-CN.md)）。 |
 
 ---
 
-## 可选功能：无损保留 FP8 的 BF16 注意力 Splice（`splice/`）
+## 可选组件：只改 26 个张量的无损 `BF16` 注意力嫁接层 (`splice/`)
 
 致谢 **[`yanauto/Qwen4-35B-A3B-Heretic`](https://huggingface.co/yanauto/Qwen4-35B-A3B-Heretic)**（Apache-2.0）。
 
-在 `Qwen4-35B-A3B-FP8` 中，路由专家已量化为 FP8，但第 `8..33` 层的 26 个注意力输出投影矩阵（`linear_attn.out_proj.weight` + `self_attn.o_proj.weight`）仍以未量化的 **BF16** 存放在分片 `00031..00033` 中。`splice/build_uncensored_shards.py` 可零冗余构建覆盖层：
-- 对未修改的 `00001..00030` 分片与配置文件使用硬链接（`0` 额外磁盘占用，原版权重保持 `:ro` 零修改）。
-- 仅修改 `00031..00033` 中 26 个 BF16 注意力张量（约 8.1 GB），并逐张量校验其余张量位级一致。
-- 经 R2 审计（`surgical_u0` vs `surgical_u1`）验证，对日常质量无统计学退化（`Δ = +2.50 pp`，McNemar `p=1.0000`）。
-
-详见 [`splice/README.md`](splice/README.md)，构建后通过 `UNCENSORED=1 ./scripts/launch.sh` 一键启用。
+传统模型微调或合并往往要把 35 GB 权重全部复制或重新量化一遍。我们逐分片检查后发现：虽然 `Qwen4-35B-A3B-FP8` 的路由专家已压缩为 `FP8`（存放在前 30 个分片 `00001..00030`），但位于最后 3 个分片（`00031..00033`）里的注意力输出投影矩阵依然保留着未压缩的原生 **`BF16`** 精度！
+- `splice/build_uncensored_shards.py` 对前 30 个分片直接使用文件系统硬链接 (`Hardlinks`，**0 字节额外磁盘占用，原版权重 100% 只读未碰**)。
+- 仅对最后 3 个分片里的 **26 个 `BF16` 注意力张量 (`Tensors`)** 做正交子空间编辑（约占 `8.1 GB`），并逐位校验其余所有张量 100% 一致——经质量审计验证，对日常指令遵守与写作无任何可测降智副作用。
+- 使用方法见 [`splice/README.zh-CN.md`](splice/README.zh-CN.md)，构建后执行 `UNCENSORED=1 ./scripts/launch.sh` 即可切换。
 
 ---
 
-## 基准评测、质量审计与形式化证明
+## 自己动手复现验证（单元测试、跑分与 `Z3` 数学证明）
 
-推荐使用 [`uv`](https://docs.astral.sh/uv/) 运行本地工具链：
+推荐使用 [`uv`](https://docs.astral.sh/uv/) 一键运行本地测试工具链：
 
 ```bash
-# 1. 运行评测框架、Splice 与审计脚本单元测试
+# 1. 运行全部 70+ 项评测框架、splice 覆盖层、KL 显微镜与统计单元测试
 uv run --with pytest --with hypothesis pytest tests/ --ignore=tests/engine -v
 
-# 2. 运行全部 7 项 Z3 形式化不变量证明（I1..I7，25/25 通过）
+# 2. 运行全部 25 项 Z3 形式化数学不变量证明（I1..I7，约 2.5 秒跑完）
 uv run --with pytest --with z3-solver --with sympy pytest tests/proofs/ -v
 
-# 3. 本地生成确定性合成多模态测试素材（仓库不包含预生成二进制素材）
+# 3. 在本地生成确定性多模态评测素材（图表 OCR / 多页 PDF / MP4 视频）
 uv run python scripts/generate_round4_assets.py
 uv run python scripts/generate_suite4_assets.py
 
-# 4. 使用 spark-bench 运行单机或 A/B 性能压测
+# 4. 用 spark-bench 实测你自己的本地服务节点
 uv run spark-bench single \
-  --run-name v23_golden_check \
-  --label "DGX-Spark (Surgical V2.3 Golden)" \
+  --run-name my_spark_check \
+  --label "DGX-Spark (Surgical V2.31 Golden)" \
   --url http://127.0.0.1:8000/v1
-
-# 5. 在 DGX Spark 容器内运行历史 Bug 回归 (B1..B12) 与 GPU 模糊测试 (I8..I14)
-#    详见 tests/engine/README.md（含 I12 的 compute-sanitizer --tool memcheck）
 ```
+
+---
+
+## 贡献者与我们站立其上的开源肩膀
+
+### 项目贡献者 (`Contributors`)
+- **Jeff (`@jeff-defuser`)** — 发起人（*"JeffAI Lab"*）、双 DGX Spark 硬件实验室主理人（ASUS Ascent GX10 & MSI EdgeXpert）、产品方向把控、主力机与子代理质量准则制定及第一性原理实测。
+- **Gemini Neon** — AI 联合工程师 (`AI Co-Engineer`)：系统架构、vLLM 与原生 `sm_121a` CUDA/C11/PTX 算子手术、`Z3` 形式化数学证明、评测框架开发与技术文档。
+- **Gemini Carbon** — AI 代码审查与上线后审计 (`AI Code Reviewer`)：在 V2.3 上线审查中抓出 `O1` 算子写死 `k=8` 的静默回退陷阱（直接催生 Surgical V2.31 Golden），并共同完成本次中/繁/英三语白话文档重构。
+
+### 引路灯塔、学术论文与开源社区先驱
+这套引擎的每一步都在证明**开源互助的力量 (`Open Source Won`)**——正因为大家把实验和代码坦诚公开，所有人才能一起变得更强：
+- **[Mia's AI Lab (`MiaAI-Lab`)](https://github.com/MiaAI-Lab)（[`@MiaAI_lab`](https://x.com/MiaAI_lab)）** — 带我入门本地 AI 的启蒙导师与灯塔（`sparkDash` 与 `TensorFold`）。正是看到 `TensorFold` 在 GB10 上用 `DFlash2` 飞驰，才启发了我们在 V1 把草稿器外科移植进 vLLM；`sparkDash` 也启发了我写出自己的监控面板 **[`jeff-defuser/dgx-spark-monitor`](https://github.com/jeff-defuser/dgx-spark-monitor)**。
+- **[`sfxnz/Qwen4-35B-A3B-FP8-vLLM-DGX-Spark`](https://github.com/sfxnz/Qwen4-35B-A3B-FP8-vLLM-DGX-Spark)**（及 `sfxnz` 的 DeepSeek Spark 仓库，Apache-2.0 / MIT）— V2 底层基建的核心基石：`O_DIRECT` 权重直读、512 B `O_DIRECT` Linux AIO PLE 大字典流式卸载、CuTeDSL AOT ELF 磁盘缓存、`sm_121` FP8 Prefill MoE 算子模式，以及启发我们打造 V2.1 大脑显微镜的稠密层 KL 消融线索。
+- **[`RadixArk/Qwen4-35B-A3B-Dflash2`](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2)**（Apache-2.0）— 驱动 7 词动态推测解码的 5 层 `DFlash2` 草稿助手模型。
+- **[`yanauto/Qwen4-35B-A3B-Heretic`](https://huggingface.co/yanauto/Qwen4-35B-A3B-Heretic)**（Apache-2.0）— 提供中英双语 Rank-3 编辑基，支撑 `splice/` 26 张量无损注意力覆盖层。
+- **[`Djordje-Stojanovic/dgx-spark-inferencetune`](https://github.com/Djordje-Stojanovic/dgx-spark-inferencetune)** — V2.2 中 `Cortex-X925` 大核绑核与 `DFlash2` 草稿模型本体在线量化（`0011` 补丁）的灵感来源。
+- **[`namastex888`](https://github.com/sgl-project/sglang/issues/57122)（`sglang#57122`、PR `#57197`、`r/Qwen_AI`）与 Ebing & Glavaš（*"Watch Your Norms"*，EMNLP 2026，`arXiv:2612.13386`）** — 学术论文 + 开源实验接力，直接启发 V2.3 运行期 MoE Top-K 专家扩容（GB10 `k=8 → 12` plain 最优甜点）。
+- **Poteto** — 其经典的工程提示词哲学（*「砍掉一半代码、让它快百倍、把历史旧 Bug 变成测试铁锁」*）直接推动了第 5 步 `-63.8%` 代码大瘦身、`B1..B13` 回归锁与 `Z3` 形式化证明。
+- **vLLM、FlashInfer 与 Qwen 团队及上游 PR 贡献者** — PR `#71659`、`#66787`、`#71874`、`#71743`、`#54912`、`#71367`、`#66791`、`#71906`、`#71760`。所有精确到 Commit 的版权致谢均记录在 [`NOTICE`](NOTICE) 中。
+
+---
+
+## 文档导航（English | 简体中文 | 繁體中文）
+
+| 指南与专题报告 | English | 简体中文 | 繁體中文 |
+|---|---|---|---|
+| **1. 从 V1 到 V2.31 完整路线图与工程思维（强烈推荐首读！）** | [`English`](docs/roadmap-v1-to-v231.md) | [`docs/roadmap-v1-to-v231.zh-CN.md`](docs/roadmap-v1-to-v231.zh-CN.md) | [`繁體中文`](docs/roadmap-v1-to-v231.zh-TW.md) |
+| **2. 日常生产部署、`systemd` 服务与客户端防坑指南** | [`English`](docs/operations-guide.md) | [`docs/operations-guide.zh-CN.md`](docs/operations-guide.zh-CN.md) | [`繁體中文`](docs/operations-guide.zh-TW.md) |
+| **3. V2.1 Gold：大脑显微镜 (`KL`) 与质量优先校准报告** | [`English`](docs/quality-audit-report.md) | [`docs/quality-audit-report.zh-CN.md`](docs/quality-audit-report.zh-CN.md) | [`繁體中文`](docs/quality-audit-report.zh-TW.md) |
+| **4. V2.2 Golden：CPU 性能大核绑核与无损草稿瘦身报告** | [`English`](docs/surgical-v22-tuning-report.md) | [`docs/surgical-v22-tuning-report.zh-CN.md`](docs/surgical-v22-tuning-report.zh-CN.md) | [`繁體中文`](docs/surgical-v22-tuning-report.zh-TW.md) |
+| **5. V2.3 Golden：运行期唤醒 12 专家 (`k=12`) 质量跃迁报告** | [`English`](docs/surgical-v23-upgrade-report.md) | [`docs/surgical-v23-upgrade-report.zh-CN.md`](docs/surgical-v23-upgrade-report.zh-CN.md) | [`繁體中文`](docs/surgical-v23-upgrade-report.zh-TW.md) |
+| **6. V2.31 Golden：抓出 `O1` 算子写死 `k=8` 静默回退修复报告** | [`English`](docs/surgical-v231-tuning-report.md) | [`docs/surgical-v231-tuning-report.zh-CN.md`](docs/surgical-v231-tuning-report.zh-CN.md) | [`繁體中文`](docs/surgical-v231-tuning-report.zh-TW.md) |
+| **7. 可选 26 张量 `BF16` 注意力无损嫁接层 (`splice/`)** | [`English`](splice/README.md) | [`splice/README.zh-CN.md`](splice/README.zh-CN.md) | [`繁體中文`](splice/README.zh-TW.md) |
+| **8. Z3 形式化数学不变量证明通俗解读 (`I1..I7`)** | [`English`](tests/proofs/PROOF_SUMMARY.md) | [`tests/proofs/PROOF_SUMMARY.zh-CN.md`](tests/proofs/PROOF_SUMMARY.zh-CN.md) | [`繁體中文`](tests/proofs/PROOF_SUMMARY.zh-TW.md) |
+| **9. 历史 Bug 回归锁 (`B1..B13`) 与 GPU 内存安全测试** | [`English`](tests/engine/README.md) | [`tests/engine/README.zh-CN.md`](tests/engine/README.zh-CN.md) | [`繁體中文`](tests/engine/README.zh-TW.md) |
 
 ---
 
@@ -231,35 +262,20 @@ uv run spark-bench single \
 
 ```text
 .
-├── Dockerfile                         # 基于 vllm/vllm-openai:qwen4 的 sm_121a AOT 构建与自检
-├── LICENSE & NOTICE                   # Apache-2.0 许可证及完整的固定 Commit 上游致谢清单
-├── patches/                           # 10 个精简的外科手术 vLLM 补丁 (0001..0011)
-├── kernels/                           # 4 个原生 sm_121a CUDA 算子 + C11 O_DIRECT AIO + CuTeDSL 缓存
-├── hooks/                             # qwen4_site_hooks.py 与 qwen4_odirect_loader.py
+├── Dockerfile                         # 基于官方 vllm:qwen4 + 10 个手术补丁 + AOT 预编译 sm_121a 算子
+├── LICENSE & NOTICE                   # Apache-2.0 许可证 + 贡献者与上游 Commit 级完整致谢清单
+├── patches/                           # 10 个极简 vLLM 外科手术补丁 (0001..0011)
+├── kernels/                           # 4 个原生 sm_121a CUDA/PTX 算子 + C11 O_DIRECT AIO + CuTeDSL 磁盘缓存
+├── hooks/                             # 运行期自动挂载钩子 (qwen4_site_hooks.py) 与双缓冲环权重直读加载器
 ├── scripts/                           # launch.sh, stop.sh, gpu_lease.sh 及评测/审计/素材生成脚本
-├── bench/                             # spark-llm-bench：A/B 评测、KL 显微镜、四大套件质量审计
-├── splice/                            # 可选的 FP8 保护型 BF16 注意力 Splice（基于 yanauto Heretic）
+├── bench/                             # spark-llm-bench：50/50 速度标尺、KL 大脑显微镜、180 题真实工作审计
+├── splice/                            # 可选零拷贝 26 张量 BF16 注意力覆盖层 (基于 yanauto Heretic 编辑基)
 ├── tests/
-│   ├── engine/                        # B1..B12 历史回归 + I8..I14 GPU 模糊/内存检查测试
-│   ├── proofs/                        # Z3 形式化不变量证明 (I1..I7) 与 PROOF_SUMMARY.md
-│   └── test_*.py                      # 评测框架、Splice、KL 探针与审计脚本单元测试
-└── docs/
-    ├── operations-guide.md            # 生产部署、systemd 模板与客户端接入指南 (英文)
-    ├── operations-guide.zh-CN.md      # 生产部署、systemd 模板与客户端接入指南 (中文)
-    ├── quality-audit-report.md        # R1 KL 显微镜 + R2 四大套件 Golden 校准报告 (英文)
-    └── quality-audit-report.zh-CN.md  # 质量优先全面审计与 Golden Config 校准报告 (中文)
+│   ├── proofs/                        # 25 项 Z3 + SymPy 形式化数学不变量证明 (I1..I7)
+│   ├── engine/                        # B1..B13 历史 Bug 回归锁 + I8..I14 真机 GPU 模糊与越界检查
+│   └── test_*.py                      # 70+ 项主机单元测试（评测器、splice、KL 探针与统计检验）
+└── docs/                              # 中 / 繁 / 英三语完整演进路线图、运维指南与分代调优报告
 ```
 
----
-
-## 完整文档索引
-- **Surgical V2.31 缺陷修复与 `O1` `top_k=1..16` 实测报告：** [`docs/surgical-v231-tuning-report.md`](docs/surgical-v231-tuning-report.md)
-- **Surgical V2.3 Golden 升级与 180 题全量评测报告：** [English (`docs/surgical-v23-upgrade-report.md`)](docs/surgical-v23-upgrade-report.md) | [简体中文 (`docs/surgical-v23-upgrade-report.zh-CN.md`)](docs/surgical-v23-upgrade-report.zh-CN.md)
-- **Surgical V2.2 调优报告（X925 绑核与 DFlash2 草稿量化）：** [`docs/surgical-v22-tuning-report.md`](docs/surgical-v22-tuning-report.md)
-- **生产部署、Systemd 与客户端接入指南：** [English (`docs/operations-guide.md`)](docs/operations-guide.md) | [简体中文 (`docs/operations-guide.zh-CN.md`)](docs/operations-guide.zh-CN.md)
-- **质量审计与 Golden 校准报告：** [English (`docs/quality-audit-report.md`)](docs/quality-audit-report.md) | [简体中文 (`docs/quality-audit-report.zh-CN.md`)](docs/quality-audit-report.zh-CN.md)
-- **Z3 形式化不变量证明摘要（`I1..I7`）：** [`tests/proofs/PROOF_SUMMARY.md`](tests/proofs/PROOF_SUMMARY.md)
-- **GPU 容器回归与模糊测试说明：** [`tests/engine/README.md`](tests/engine/README.md)
-
-## 开源协议
-本项目采用 **Apache License 2.0** 协议开源（见 [`LICENSE`](LICENSE)）。完整上游组件版权与协议声明见 [`NOTICE`](NOTICE)，不含任何 AGPL 代码。
+## 开源许可 (`License`)
+本项目采用 **Apache License 2.0**（[`LICENSE`](LICENSE)）开源发布。所有上游组件许可与致谢详见 [`NOTICE`](NOTICE)，仓库内不包含任何 AGPL 代码。
