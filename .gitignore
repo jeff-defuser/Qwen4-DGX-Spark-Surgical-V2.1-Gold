@@ -22,6 +22,8 @@ build/
 # Generated benchmark assets & run outputs
 assets/
 results/
+.run-state/
+logs/
 *.bak
 *.bak-*
 .DS_Store

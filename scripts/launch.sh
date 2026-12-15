@@ -110,6 +110,7 @@ READY_TIMEOUT_S="${READY_TIMEOUT_S:-1800}"
 WAIT_READY="${WAIT_READY:-1}"
 WARMUP_CHAT="${WARMUP_CHAT:-1}"
 DRY_RUN="${DRY_RUN:-0}"
+REQUIRE_CLOCK_CAP="${REQUIRE_CLOCK_CAP:-0}"
 
 if [ "$DRY_RUN" != "1" ]; then
   [ -f "$MODEL_DIR/config.json" ] || { echo "[launch.sh] ERROR: Missing model weights in $MODEL_DIR" >&2; exit 1; }
@@ -126,6 +127,8 @@ if [ -z "$IMAGE_ID" ]; then
 fi
 
 JIT_ROOT="${JIT_ROOT:-$HOME/.cache/qwen4-surgical-v2-jit/${IMAGE_ID}}"
+RUN_STATE_DIR="${RUN_STATE_DIR:-$ROOT/.run-state}"
+LOG_DIR="${LOG_DIR:-$ROOT/logs}"
 mkdir -p \
   "$JIT_ROOT/triton" \
   "$JIT_ROOT/vllm" \
@@ -137,8 +140,8 @@ mkdir -p \
   "$JIT_ROOT/cutedsl" \
   "$JIT_ROOT/b12x" \
   "$JIT_ROOT/xdg" \
-  "$ROOT/.run-state" \
-  "$ROOT/logs"
+  "$RUN_STATE_DIR" \
+  "$LOG_DIR"
 
 VLLM_ARGS=(
   /model
@@ -328,11 +331,15 @@ if [ "$DRY_RUN" = "1" ]; then
   exit 0
 fi
 
-# Verify matched GPU clock cap service before boot
-CLOCK_CAP_STATE="$(systemctl is-active gpu-clock-cap.service 2>/dev/null || echo unknown)"
+# Optional benchmark GPU clock-cap check (set REQUIRE_CLOCK_CAP=1 for strict A/B runs)
+CLOCK_CAP_STATE="$(systemctl is-active gpu-clock-cap.service 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
+CLOCK_CAP_STATE="${CLOCK_CAP_STATE:-unknown}"
 if [ "$CLOCK_CAP_STATE" != "active" ]; then
-  echo "[launch.sh] ERROR: gpu-clock-cap.service is '$CLOCK_CAP_STATE' (expected 'active')" >&2
-  exit 1
+  if [ "$REQUIRE_CLOCK_CAP" = "1" ]; then
+    echo "[launch.sh] ERROR: gpu-clock-cap.service is '$CLOCK_CAP_STATE' (expected 'active' when REQUIRE_CLOCK_CAP=1)" >&2
+    exit 1
+  fi
+  echo "[launch.sh] NOTE: gpu-clock-cap.service is '$CLOCK_CAP_STATE' (continuing without benchmark clock lock; set REQUIRE_CLOCK_CAP=1 to enforce)" >&2
 fi
 
 # Lease-before-stop ordering: check/acquire lease FIRST so we never clobber another owner
@@ -366,7 +373,7 @@ MEM_AVAIL_PRE_KB="$(awk '/MemAvailable:/{print $2}' /proc/meminfo)"
 PSWPOUT_PRE="$(awk '/^pswpout /{print $2}' /proc/vmstat)"
 LOAD_PRE="$(awk '{print $1","$2","$3}' /proc/loadavg)"
 
-LOG_FILE="$ROOT/logs/${CONTAINER_NAME}_$(date +%Y%m%d-%H%M%S).log"
+LOG_FILE="$LOG_DIR/${CONTAINER_NAME}_$(date +%Y%m%d-%H%M%S).log"
 
 echo "[launch.sh] Launching container='$CONTAINER_NAME' image='$IMAGE' ($IMAGE_ID) uncensored=$UNCENSORED spec='$SPEC_MODE' moe='$MOE_BACKEND' t21='${QWEN4_T21_HYBRID_DENSE}' t22='${QWEN4_T22_PREFILL_MOE}'"
 echo "[launch.sh] Host pre-launch: gpu-clock-cap=$CLOCK_CAP_STATE clk=${GPU_CLK_PRE}MHz temp=${GPU_TEMP_PRE}C pwr=${GPU_PWR_PRE}W load=$LOAD_PRE mem_avail=$((MEM_AVAIL_PRE_KB/1024))MiB pswpout=$PSWPOUT_PRE"
@@ -471,7 +478,7 @@ KV_TOKENS="$(grep -Eo "GPU KV cache size: [0-9,]+ tokens" "$LOG_FILE" | tail -n 
 CUTEDSL_LINE="$(grep -E "CuTeDSL AOT disk cache summary:" "$LOG_FILE" | tail -n 1 || true)"
 PLE_SELF_CHECK="$(grep -E "PLE O_DIRECT AIO bitwise self-check" "$LOG_FILE" | tail -n 1 || true)"
 
-cat > "$ROOT/.run-state/last_launch.json" <<JSON_EOF
+cat > "$RUN_STATE_DIR/last_launch.json" <<JSON_EOF
 {
   "container": "$CONTAINER_NAME",
   "image": "$IMAGE",
