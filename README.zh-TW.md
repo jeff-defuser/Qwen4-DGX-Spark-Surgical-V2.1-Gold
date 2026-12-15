@@ -196,6 +196,16 @@ curl -sS http://127.0.0.1:8000/v1/chat/completions \
 
 ---
 
+## 本地長週期智慧體調度組態：適配 Pi 與 Hermes (`harness/`, `v0.5.1`)
+
+推論引擎解決了算力與穩定性，要讓本地 `Qwen4-35B-A3B` 連續幾小時無人值守執行批次繁重任務而不偏離指令，還需要適配 `3B` 喚醒參數物理特性的外部調度組態（`Harness`）：
+- **短視窗分批（`< 15K`）+ 強制程式運算替代心算：** 單代理破限實測中，強制無 Harness 工作階段連讀 `40` 份故障日誌推到 **`504,117` 峰值上下文**（`212s` 讀取 `603.8 萬` 快取 Token，**V2.31 引擎 `0` 報錯**且 `23/23` 故障節點全找對），但跨 `504K` 視窗純心算漏算了整數總和；採用 `v0.5.1` 規則後，同一任務僅需 **`26s`（快 `8.1` 倍）**、峰值上下文 **`6,085` Token（縮小 `83` 倍）** 且 **零誤差**。
+- **高/關思考角色拆分 + 強制先讀文件盲審：** 僅在寫首版 `< 90` 行腳本與除錯時開 `high` 思考（約 `12%` 輪次），後續大批量執行一律關思考 `off / none`（約 `88%` 輪次，省 `43%–90%` 輸出 Token 且杜絕改壞既有腳本），並在無單測任務上執行一次**先讀文件反錨定盲審（Spec-First Blind Judge）**。
+- **`34` 分鐘三端 `c=16` 同時滿載並行驗證：** 本機 `Pi (c=8)` + 本機 `Hermes`（6 模組耦合 Python Bug 修復，`10/10` 公開與隱藏單測一次全過）+ `NAS Hermes (c=4)` 同時打滿單台 GB10（`94%–96%` GPU 利用率，峰值 **`62 °C` / `42.45 W`**，**全程 `0.0 MiB` Swap**）。
+- **開箱即用且不污染主對話：** 面向 **Pi**（`~/.pi/agent/`）與 **Hermes**（`~/.hermes/` 及 NAS 容器）的即插即用範本見 **[`harness/README.zh-TW.md`](harness/README.zh-TW.md)**；完整 8 組拉丁方對照評測程式碼見關聯專案 **[`jeff-defuser/dgx-spark-agentic-harness`](https://github.com/jeff-defuser/dgx-spark-agentic-harness)**。
+
+---
+
 ## 本地測試、評測與 `Z3` 形式化驗證
 
 可使用 [`uv`](https://docs.astral.sh/uv/) 執行專案內的完整驗證工具鏈：
@@ -253,6 +263,7 @@ uv run spark-bench single \
 | **7. 可選 26 張量 `BF16` 注意力無損覆蓋層 (`splice/`)** | [`English`](splice/README.md) | [`简体中文`](splice/README.zh-CN.md) | [`splice/README.zh-TW.md`](splice/README.zh-TW.md) |
 | **8. Z3 形式化數學不變量證明說明 (`I1..I7`)** | [`English`](tests/proofs/PROOF_SUMMARY.md) | [`简体中文`](tests/proofs/PROOF_SUMMARY.zh-CN.md) | [`tests/proofs/PROOF_SUMMARY.zh-TW.md`](tests/proofs/PROOF_SUMMARY.zh-TW.md) |
 | **9. 歷史 Bug 回歸測試 (`B1..B13`) 與 GPU 記憶體安全檢查** | [`English`](tests/engine/README.md) | [`简体中文`](tests/engine/README.zh-CN.md) | [`tests/engine/README.zh-TW.md`](tests/engine/README.zh-TW.md) |
+| **10. 長週期智慧體調度組態 (`v0.5.1`，Pi 與 Hermes 範本)** | [`English`](harness/README.md) | [`简体中文`](harness/README.zh-CN.md) | [`harness/README.zh-TW.md`](harness/README.zh-TW.md) |
 
 ---
 
@@ -268,6 +279,7 @@ uv run spark-bench single \
 ├── scripts/                           # launch.sh, stop.sh, gpu_lease.sh 及評測/審計/素材產生腳本
 ├── bench/                             # spark-llm-bench：50/50 效能評測、KL 散度探針、180 題品質審計
 ├── splice/                            # 可選硬連結 26 張量 BF16 注意力覆蓋層 (基於 yanauto Heretic 編輯基底)
+├── harness/                           # 開箱即用的 v0.5.1 長週期智慧體調度範本 (適配 Pi 與 Hermes)
 ├── tests/
 │   ├── proofs/                        # 25 項 Z3 + SymPy 形式化數學不變量證明 (I1..I7)
 │   ├── engine/                        # B1..B13 歷史 Bug 回歸測試 + I8..I14 實機 GPU 模糊與越界檢查

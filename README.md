@@ -38,6 +38,7 @@ When I first got my DGX Spark and wanted to run Local AI, my workflow was 100% "
 Fast-forward to today, and step by step I began building my own instruments and my own engine:
 - Replaced black-box monitoring with my own zero-dependency NeXTSTEP dashboard: **[`jeff-defuser/dgx-spark-monitor`](https://github.com/jeff-defuser/dgx-spark-monitor)**.
 - Built a twin-machine measurement harness (`spark-llm-bench`) and co-engineered this custom inference engine from the ground up with AI partners (**Gemini Neon** and **Gemini Carbon**).
+- Built a zero-pollution long-horizon agentic harness (**[`harness/`](harness/README.md)** · companion benchmark suite **[`jeff-defuser/dgx-spark-agentic-harness`](https://github.com/jeff-defuser/dgx-spark-agentic-harness)**) so local `Qwen4-35B-A3B` subagents in **Pi** and **Hermes** execute multi-hour autonomous jobs (`1,460+` tasks, `504K` context probe, `c=16` concurrent storm) with `100%` completion reliability.
 
 This repo isn't here to brag or compete in X/Reddit "`tok/s` screenshot Olympics." Without real-world workloads—long books, strict JSON coding subagents, charts/PDFs/videos, and zero disk thrashing—naked `tok/s` numbers tell you nothing. Our principle is simple: **Quality comes first, and real-world speed comes from respecting hardware physics and learning openly from the community.**
 
@@ -196,6 +197,16 @@ Instead of re-quantizing or duplicating 35 GB of model files, we noticed that wh
 
 ---
 
+## Long-Horizon Agentic Harness for Pi & Hermes (`harness/`, `v0.5.1`)
+
+An inference engine is half of autonomous local AI; the **agentic harness** is the other half. Commercial coding harnesses set defaults for pay-per-token cloud frontier models (`50%+` of `1M` context before compaction, always-on high thinking). On a local `35B-A3B` sparse-MoE (`k=12`, `~3B` active parameters per token), multi-hour runs need a different discipline:
+- **Episodic `< 15K` subagents + *"Compute, Never Eyeball"*:** Pushing one raw `Qwen4-35B-A3B` session across `40` operational logs reached **`504,117` peak context tokens** (`6.04M` cached tokens read in `212s` with **`0` V2.31 engine errors** and `23/23` exact node retrieval), yet un-assisted mental addition across 120 integers drifted (`16,042` vs `26,831`). Our `v0.5.1` worker solved the exact same `40` logs in **`26s` (`8.1×` faster)** at **`6,085` peak tokens (`83×` smaller KV footprint)** with **`0` error**.
+- **Hybrid thinking split (`high` -> `off / none`) + Spec-First Blind Judge:** Keep `thinking: high` for initial `< 90`-line script authoring and debugging (`~12%` of turns), run routine batch episodes at `thinking: off` / `reasoning_effort: none` (`~88%` of turns — `43%–90%` fewer output tokens, zero code-churn regressions), and audit untested scripts once with a **Spec-First Stateless Blind Judge** (derives checks from the spec *before* reading worker code comments).
+- **34-Minute Simultaneous 3-Client `c=16` Storm Verified:** `Pi (c=8)` + `Local Hermes` (6-module Python bugfix, `10/10` public + hidden unit tests passed) + `NAS Hermes (c=4)` ran concurrently on a single GB10 at `94%–96%` GPU utilization, **`62 °C` peak**, **`42.45 W` peak**, and **`0.0 MiB` swap**.
+- **Drop-in templates (zero pollution to your main cloud model):** Copy-ready configs for **Pi** (`~/.pi/agent/`) and **Hermes** (`~/.hermes/` & Docker/NAS) live in **[`harness/README.md`](harness/README.md)**; full 8-arm Latin-Square benchmark code lives in **[`jeff-defuser/dgx-spark-agentic-harness`](https://github.com/jeff-defuser/dgx-spark-agentic-harness)**.
+
+---
+
 ## Verify Everything Yourself (Tests, Benchmarks & `Z3` Math Proofs)
 
 Install the lightweight Python runner via [`uv`](https://docs.astral.sh/uv/):
@@ -253,6 +264,7 @@ Open source won at every single step of this project—we got better because peo
 | **7. Optional 26-Tensor BF16 Attention Splice (`splice/`)** | [`splice/README.md`](splice/README.md) | [`简体中文`](splice/README.zh-CN.md) | [`繁體中文`](splice/README.zh-TW.md) |
 | **8. Z3 Mathematical Proofs Summary (`I1..I7`)** | [`tests/proofs/PROOF_SUMMARY.md`](tests/proofs/PROOF_SUMMARY.md) | [`简体中文`](tests/proofs/PROOF_SUMMARY.zh-CN.md) | [`繁體中文`](tests/proofs/PROOF_SUMMARY.zh-TW.md) |
 | **9. Historical Bug Locks (`B1..B13`) & GPU Safety Tests** | [`tests/engine/README.md`](tests/engine/README.md) | [`简体中文`](tests/engine/README.zh-CN.md) | [`繁體中文`](tests/engine/README.zh-TW.md) |
+| **10. Long-Horizon Agentic Harness (`v0.5.1`, Pi & Hermes)** | [`harness/README.md`](harness/README.md) | [`简体中文`](harness/README.zh-CN.md) | [`繁體中文`](harness/README.zh-TW.md) |
 
 ---
 
@@ -268,6 +280,7 @@ Open source won at every single step of this project—we got better because peo
 ├── scripts/                           # launch.sh, stop.sh, gpu_lease.sh + benchmark/audit/asset generators
 ├── bench/                             # spark-llm-bench: 50/50 ruler, KL Brain Microscope, 180-case real-work audit
 ├── splice/                            # Optional zero-copy 26-tensor BF16 attention overlay (yanauto Heretic basis)
+├── harness/                           # Drop-in v0.5.1 long-horizon agentic harness templates for Pi & Hermes
 ├── tests/
 │   ├── proofs/                        # 25 Z3 + SymPy formal mathematical proofs (I1..I7)
 │   ├── engine/                        # B1..B13 historical bug locks + I8..I14 live GPU fuzz/memcheck tests

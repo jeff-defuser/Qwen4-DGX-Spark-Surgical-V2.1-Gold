@@ -240,3 +240,6 @@ curl -sS "$OPENAI_BASE_URL/chat/completions" \
     "max_tokens": 16
   }'
 ```
+
+### Next Step: Drop-In Long-Horizon Subagent Harness (`v0.5.1`) for Pi & Hermes
+For multi-hour autonomous batch, ETL, code-fix, and forensic workloads (`100%` reliability across `1,460+` tasks and `c=16` concurrent load without polluting your main cloud-model session), install the split `high` / `off` worker profiles and Spec-First Blind Judge templates in **[`../harness/README.md`](../harness/README.md)**.

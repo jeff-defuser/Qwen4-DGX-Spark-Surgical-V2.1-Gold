@@ -240,3 +240,6 @@ curl -sS "$OPENAI_BASE_URL/chat/completions" \
     "max_tokens": 16
   }'
 ```
+
+### 下一步：安裝面向 Pi 與 Hermes 的長週期子代理調度範本 (`harness/`, `v0.5.1`)
+如果你需要讓本地 `Qwen4-35B-A3B` 連續數小時自主執行批次處理、髒資料清洗、多模組修 Bug 或故障鑑識（已通過 `1,460+` 項任務與三端 `c=16` 滿載並行驗證，且不觸碰日常主對話雲端模型組態），可直接複製 **[`../harness/README.zh-TW.md`](../harness/README.zh-TW.md)** 中的分角色子代理與盲審範本。

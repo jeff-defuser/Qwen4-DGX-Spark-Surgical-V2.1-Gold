@@ -240,3 +240,6 @@ curl -sS "$OPENAI_BASE_URL/chat/completions" \
     "max_tokens": 16
   }'
 ```
+
+### 下一步：安装面向 Pi 与 Hermes 的长周期子代理调度模板 (`harness/`, `v0.5.1`)
+如果你需要让本地 `Qwen4-35B-A3B` 连续数小时自主执行批处理、脏数据清洗、多模块修 Bug 或故障取证（已通过 `1,460+` 项任务与三端 `c=16` 满载并发验证，且不触碰日常主会话云端模型配置），可直接复制 **[`../harness/README.zh-CN.md`](../harness/README.zh-CN.md)** 中的分角色子代理与盲审模板。
